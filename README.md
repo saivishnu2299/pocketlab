@@ -11,7 +11,9 @@ An open source project by [OpusLABS](https://www.sainathkrishnamurthy.com/opusla
 
 PocketLAB is an app library for the **TrimUI Brick Pro (TG4040)** running **TrimUI’s stock operating system**. Open it from **Apps → PocketLAB** to play **Starfall**, an offline space shooter, or use **ESP32 detector** to identify compatible USB boards. You can also describe a game or tool in plain language and have a coding agent build it on your computer and send it to the Brick.
 
-![PocketLAB library showing ESP32 detector and Starfall](docs/images/library.png)
+## PocketLAB in 59 seconds
+
+https://github.com/user-attachments/assets/2d0c189b-f8ff-4a32-8524-b43dda4d9b59
 
 | I want to… | Start here |
 | --- | --- |
