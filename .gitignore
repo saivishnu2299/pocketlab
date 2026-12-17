@@ -1,5 +1,6 @@
 build/
 dist/
+brag-output-*/
 projects/
 data/
 __pycache__/
