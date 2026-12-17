@@ -7,7 +7,7 @@
 
 **Create mini apps for your Brick Pro with your coding agent.**
 
-https://github.com/user-attachments/assets/1cfc4511-718a-4350-ac02-55777e5242c9
+https://github.com/user-attachments/assets/e625868c-07b0-4663-82e4-37cf9e3c5940
 
 PocketLAB 2.0 lets you pick a starter on your Brick Pro, customize it on your computer and take it with you. Make a beat, fly through moving gates or build a timer that works exactly the way you want. Once installed, all five starters work unplugged.
 
