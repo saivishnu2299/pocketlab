@@ -117,7 +117,7 @@ Use the [update instructions](docs/INSTALL.md#update-pocketlab) for your downloa
 
 - [Installation](docs/INSTALL.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [What’s been tested](docs/VALIDATION.md)
 - [What’s new](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Report an issue](https://github.com/saivishnu2299/pocketlab/issues) · [Report a security concern](SECURITY.md)
-- [Project page](https://www.sainathkrishnamurthy.com/work/pocketlab/) · [Original announcement](https://opuslabs.substack.com/p/i-built-pocketlab-to-vibe-code-my) · [Original 1.x video](https://github.com/user-attachments/assets/2d0c189b-f8ff-4a32-8524-b43dda4d9b59)
+- [Project page](https://www.sainathkrishnamurthy.com/work/pocketlab/) · [Original announcement](https://opuslabs.substack.com/p/i-built-pocketlab-to-vibe-code-my)
 
 An open source project by [OpusLABS](https://www.sainathkrishnamurthy.com/opuslabs/). Independent of TrimUI.
 
