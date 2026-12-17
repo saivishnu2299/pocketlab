@@ -5,12 +5,14 @@ Uses direct USB ADB with automatic relaunch, or a mounted stock-OS SD card.
 No device firmware, system partitions, drivers, or unrelated apps are modified.
 """
 import argparse
+import studio
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import sys
 import uuid
 import time
@@ -113,10 +115,11 @@ def card_root(value):
     return card
 
 
-def validate_app(app):
+def validate_app(app, *, legacy_source=False):
     app = Path(app).resolve()
-    if not re.fullmatch(r'[a-z][a-z0-9-]{0,47}', app.name) or app.name in ('esp32','starfall'):
-        raise ValueError('Use a folder ID of 1-48 lowercase letters/digits/hyphens; start with a letter.')
+    studio.check_id(app.name, legacy_source=legacy_source)
+    if (app/'app.json').stat().st_size > 4095:
+        raise ValueError('Keep app.json within the library’s 4095-byte limit.')
     manifest = json.loads((app / 'app.json').read_text())
     if not isinstance(manifest, dict) or manifest.get('ready') not in (None, 'file'):
         raise ValueError('app.json must be an object; readiness must be "file" or omitted.')
@@ -126,16 +129,26 @@ def validate_app(app):
             raise ValueError(f'app.json {name} must contain 1-{limit} characters')
         if any(ord(c) < 32 or ord(c) > 126 or c in '\\"' for c in value):
             raise ValueError(f'app.json {name}: use printable ASCII without quotes or backslashes')
+    for field, limit in dict(preview=15, category=31, summary=159, controls=159, needs=47, version=31, accent=6, type=12, anchor=3).items():
+        if field not in manifest:
+            continue
+        value = manifest[field]
+        if not isinstance(value, str) or len(value) > limit or not value.isascii() or not value.isprintable() or '"' in value or chr(92) in value:
+            raise ValueError(f'app.json {field} requires up to {limit} printable ASCII characters.')
+        if field == 'accent' and not re.fullmatch('[0-9a-fA-F]{6}', value):
+            raise ValueError('Use a six-digit hex accent without #.')
+        if field == 'anchor' and (not value.isdigit() or not 1 <= int(value) <= 100):
+            raise ValueError('Use a thumbnail center from 1 to 100.')
     if not (app / 'launch.sh').is_file():
         raise ValueError('Missing launch.sh')
     safe_tree(app)
     return app
 
 
-def new_app(path, name=None):
+def new_app(path, name=None, kit='counter'):
+    if kit not in studio.KITS: raise ValueError('Unknown starter.')
     app = Path(path).absolute()
-    if not re.fullmatch(r'[a-z][a-z0-9-]{0,47}', app.name) or app.name in ('esp32', 'starfall'):
-        raise ValueError('Use a new folder ID starting with a letter, followed by lowercase letters/digits/hyphens.')
+    studio.check_id(app.name)
     title = name or app.name.replace('-', ' ').title()
     if not 1 <= len(title) <= 90 or any(ord(c) < 32 or ord(c) > 126 or c in '\\"' for c in title):
         raise ValueError('Use a 1-90 character printable ASCII name without quotes or backslashes.')
@@ -143,14 +156,13 @@ def new_app(path, name=None):
         raise ValueError(f'App folder already exists; nothing overwritten: {app}')
     shutil.copytree(ROOT/'templates/native-app', app,
                     ignore=shutil.ignore_patterns('app','app.incoming','cover.bmp','data','.DS_Store','._*','__pycache__'))
-    manifest = {'name': title, 'description': 'An independent PocketLAB mini app.', 'ready': 'file'}
+    code, manifest = studio.starter(kit, title)
     (app/'app.json').write_text(json.dumps(manifest, indent=2)+'\n')
-    code = (app/'app.c').read_text().replace('My app', title).replace('YOUR MINI APP', title.upper())
     (app/'app.c').write_text(code)
     write_cover(app/'cover.bmp', app.name, title)
-    print(f'Created {app}\nEdit app.c and app.json; then run:')
+    print(f'Created {app}. To rebuild after editing, run')
     import shlex
-    print('python3 '+shlex.quote(str(ROOT/'tools/pocketlab.py'))+' run '+shlex.quote(str(app))+' --usb')
+    print('./pocketlab run '+shlex.quote(str(app))+' --usb')
     return app
 
 
@@ -171,6 +183,36 @@ def build_app(app, host=False, serial=None):
     else:
         compile_arm(sources, app/'app', includes=(ROOT/'src',app), serial=serial)
     print(f'Built {"native preview" if host else "Brick ARM64"}: {app / "app"}')
+
+
+def preview(app, target):
+    """Build a disposable host copy. Leave the device binary and saves alone."""
+    from render import png_from_bmp
+    app = validate_app(app)
+    if target.exists() or target.is_symlink() or target.suffix.lower() != '.png':
+        raise ValueError('Provide a new .png file path.')
+    if 'POCKETLAB_PREVIEW' not in (app/'app.c').read_text():
+        raise ValueError('This app needs the starter POCKETLAB_PREVIEW hook.')
+    with tempfile.TemporaryDirectory(prefix='pocketlab-preview-') as tmp:
+        root = Path(tmp)
+        copy = root / 'apps' / app.name
+        shutil.copytree(app,copy,ignore=shutil.ignore_patterns('app','app.incoming','.git','data','build','.env*'))
+        data = root / 'state'
+        data.mkdir()
+        build_app(copy, host=True)
+        bmp = root / 'preview.bmp'
+        env = dict(os.environ,SDL_VIDEODRIVER='dummy',SDL_AUDIODRIVER='dummy',
+                   POCKETLAB_ROOT=str(ROOT),POCKETLAB_APP_DATA=str(data),POCKETLAB_PREVIEW=str(bmp),
+                   POCKETLAB_READY_FILE=str(root/'ready'),POCKETLAB_SESSION='preview')
+        try:
+            subprocess.run([str(copy/'app')],cwd=copy,env=env,check=True,timeout=12)
+        except subprocess.TimeoutExpired as e:
+            raise ValueError('Preview timed out. Check the POCKETLAB_PREVIEW hook.') from e
+        if (root/'ready').read_text().strip()!='preview':
+            raise ValueError('Preview did not signal readiness.')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        png_from_bmp(bmp,target,exclusive=True)
+        print(target)
 
 
 def ensure_cover(app):
@@ -235,6 +277,26 @@ def build_parser():
     parser=argparse.ArgumentParser(description=__doc__)
     commands=parser.add_subparsers(dest='command',required=True)
     p=commands.add_parser('new',help='Create a ready-to-edit independent mini app');p.add_argument('app');p.add_argument('--name')
+    p.add_argument('--kit', choices=studio.KITS, default='counter')
+    for cmd, description in [('studio','Pick a starter on the Brick'), ('create','Create a project and open it on the Brick'),
+                             ('focus','Select a library cover'), ('history','List retained app revisions'),
+                             ('restore','Run a retained app revision'), ('capture','Save a display frame as PNG'),
+                             ('trace','Export a starter session as CSV')]:
+        p=commands.add_parser(cmd,help=description)
+        p.add_argument('--usb',action='store_true',required=True)
+        p.add_argument('--serial')
+        if cmd=='create':
+            p.add_argument('name')
+            p.add_argument('--kit',choices=studio.KITS,default='pulse')
+        elif cmd not in ('studio','capture'):p.add_argument('app')
+        if cmd=='restore':p.add_argument('revision')
+        if cmd in ('capture','trace'):p.add_argument('target',type=Path)
+    p=commands.add_parser('preview',help='Render the first screen of a starter on this computer')
+    p.add_argument('app')
+    p.add_argument('target',type=Path)
+    p=commands.add_parser('remix',help='Fork an editable local project under a new ID')
+    p.add_argument('app')
+    p.add_argument('destination',type=Path)
     p=commands.add_parser('setup',help='Guided first installation or SDK setup')
     route=p.add_mutually_exclusive_group();route.add_argument('--sdk',action='store_true');route.add_argument('--sd');route.add_argument('--usb',action='store_true')
     p.add_argument('--serial');p.add_argument('--confirm-model',choices=['TG4040'])
@@ -271,7 +333,33 @@ def build_parser():
 def main():
     parser=build_parser()
     args=parser.parse_args()
-    if args.command=='new':new_app(args.app,args.name)
+    if args.command=='new':new_app(args.app,args.name,args.kit)
+    elif args.command=='preview':preview(args.app,args.target)
+    elif args.command=='remix':
+        source=validate_app(args.app, legacy_source=True)
+        dest=args.destination.absolute()
+        studio.check_id(dest.name)
+        if dest.name==source.name or dest.resolve().is_relative_to(source):
+            raise ValueError('Use a new project ID outside the original.')
+        shutil.copytree(source,dest,ignore=shutil.ignore_patterns('app','app.incoming','data','build','.*','__pycache__'))
+        manifest=json.loads((dest/'app.json').read_text())
+        title=dest.name.replace('-',' ').title()
+        file=dest/'app.c'
+        if file.is_file():
+            file.write_text(file.read_text().replace('#define APP_TITLE "'+manifest['name']+'"','#define APP_TITLE "'+title+'"'))
+        manifest['name']=title
+        (dest/'app.json').write_text(json.dumps(manifest,indent=2)+'\n')
+        print(f'Created independent project {dest}')
+    elif args.command in ('studio','create'):
+        try:
+            studio.studio(args.serial,new_app,build_app,getattr(args,'name',None),getattr(args,'kit','pulse'))
+        except KeyboardInterrupt:
+            if args.command=='create':raise
+            print('Studio disconnected.')
+    elif args.command=='focus':print(Brick(args.serial).request('focus',args.app)['message'])
+    elif args.command in ('history','restore'):studio.history(Brick(args.serial),args.app,getattr(args,'revision',None))
+    elif args.command=='capture':studio.capture(Brick(args.serial),args.target)
+    elif args.command=='trace':studio.trace(Brick(args.serial),args.app,args.target)
     elif args.command=='setup':
         from onboarding import bundled_runtime, guided_setup, setup_card
         if args.eject and not args.sd:
@@ -321,7 +409,9 @@ def main():
         Brick(args.serial, require_install=False, confirm_model=args.confirm_model).install_shell(bundled_runtime())
     elif args.command in ('run','watch'):
         app=validate_app(args.app)
-        if args.command=='run':build_app(app,serial=args.serial);Brick(args.serial).deploy(app)
+        if args.command=='run':
+            with studio.progress(Brick(args.serial)) as session:
+                studio.send(session,app,build_app)
         else:
             try:
                 watch_app(app, args.serial)

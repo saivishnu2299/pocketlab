@@ -1,172 +1,153 @@
-# Install and start creating
+# Install or update PocketLAB 2.0
 
-Target: TrimUI Brick Pro **TG4040** running **TrimUI's stock OS**, 1024×768, Linux ARM64. Check the model before installation. PocketLAB is an app inside the stock OS and requires it; it does not run on custom firmware or other operating systems. These instructions do not flash firmware. See [compatibility](COMPATIBILITY.md) and [validation status](VALIDATION.md) for tested versus pending behavior.
-
-For agent-assisted setup, use the [copyable prompt in the README](../README.md#set-up-with-your-coding-agent). These tools run on your computer, with the card reader or USB cable connected to that computer.
-
-The SD card is needed only to set up PocketLAB: installing, updating or recovering it, or preparing a new card. Making mini apps never uses the card reader. Leave the card in the Brick and connect the computer to the Brick's **bottom USB-C port** with a data cable; see [First app](#first-app).
+Check the model first. PocketLAB runs on the **TrimUI Brick Pro TG4040** with **TrimUI’s stock OS**. It installs under `Apps/PocketLab` on the microSD card. It leaves firmware, games and other apps alone. [Compatibility and tested firmware](COMPATIBILITY.md)
 
 ## Choose a setup path
 
-| Your card | What to do |
+| What you have | Start here |
 | --- | --- |
-| Working stock card, first PocketLAB install | [Copy the device ZIP contents](#manual-installation-from-the-device-zip) or use guided setup |
-| Working stock card, install or update from the source bundle | [Install or verify](#existing-working-card--preserves-contents) |
-| Blank FAT32 card | [Prepare the card](#new-card) |
-| Interrupted stock copy | [Resume preparation](#resume-an-interrupted-copy) |
-| New card that needs formatting | [Format an explicitly selected card](#format-and-then-prepare-a-new-card) |
-| Working stock card inside a powered-on Brick | [Install over USB](#first-installation-over-usb) |
+| A working card and no PocketLAB yet | [Copy one folder](#manual-installation-from-the-device-zip) on Mac, Windows or Linux |
+| PocketLAB already installed | [Update and keep your apps](#update-pocketlab) |
+| A working card in a reader and the full project | [Use guided setup](#working-card-in-a-reader) |
+| A working card inside the Brick | [Install over USB](#first-installation-over-usb) |
+| An empty FAT32 card | [Prepare a new card](#new-card) |
+| An unfinished card preparation | [Resume the copy](#resume-an-interrupted-copy) |
+| PocketLAB 2.0 open on the Brick | [Create your first app](#first-app) |
 
-Run `./pocketlab cards` to list mounted external cards. It shows each card's state and the one command that sets it up:
-
-```sh
-./pocketlab cards
-# POCKETLAB (7.7 GB) at /Volumes/POCKETLAB
-#   state: stock
-#   next:  ./pocketlab setup --sd /Volumes/POCKETLAB --eject
-```
-
-For an interactive menu, open `Setup.command` on macOS or run `./pocketlab setup` in a terminal. It lists the same cards and suggests an action for each. Press Enter to select the only listed card, or use **m** to enter the mounted card path. After verification, you can choose to eject the card. Scripts and agents use `cards` and the explicit commands below.
-
-On macOS, a terminal or agent app needs permission to read removable volumes. If a command reports "Operation not permitted", allow that app in System Settings → Privacy & Security → Files & Folders (Removable Volumes), or in Full Disk Access.
-
-## Firmware and SD-card requirements
-
-PocketLAB requires a TrimUI Brick Pro TG4040 running TrimUI's stock OS. It installs as an app inside that OS and opens from **Apps**. It does not replace the OS and does not run on custom firmware or alternative operating systems. PocketLAB has been tested on **stock firmware 1.1.1** (Settings → About). No minimum supported version has been established, so other releases may behave differently.
-
-The official SD-base package `v1.0.0-20260626` supplies card contents for new-card preparation. Its version identifies that SD download; it is **not a verified minimum device-firmware version**. PocketLAB setup prepares card files and installs the app without updating or flashing device firmware. Do not upgrade or downgrade firmware solely to match the SD-base tag.
-
-A blank card prepared with `prepare-card --new-card` has booted on a TG4040 and started PocketLAB. Startup rollback after a failed update has been tested on a computer but not on the Brick. Computer-side diagnostics and successful file verification do not establish firmware compatibility. See the [compatibility record](COMPATIBILITY.md#firmware-and-sd-base-versions) for the evidence available and the [known limitations](VALIDATION.md#known-limitations).
+An agent running on the computer with the card reader can also [handle setup for you](../README.md#set-up-with-your-coding-agent).
 
 ## Get the project
 
-Clone the repository with `git clone https://github.com/saivishnu2299/pocketlab`, or extract its complete source ZIP. Keep all supplied files, including `runtime/`: that folder holds the prebuilt ARM64 PocketLAB app, so installation does not require compiling it. Run every `./pocketlab` command below from a terminal **inside the repository folder**. Paths in examples are placeholders; use your actual mounted card path and put it in quotes if it contains spaces.
+On [GitHub Releases](https://github.com/saivishnu2299/pocketlab/releases), choose **one** ZIP from the version you want and extract it.
 
-If you only want the two included apps, the device ZIP is also suitable for a [first manual installation](#manual-installation-from-the-device-zip). It does not contain the computer-side setup tools or PocketLAB SDK. Use the complete source checkout when you want to create apps with an agent.
+- **`PocketLAB-<version>-source.zip`** includes the ready-to-run app in `runtime/Apps/`, the installer, Studio and the PocketLAB SDK. Choose this to build apps or update a card.
+- **`PocketLAB-<version>-device.zip`** includes the app in `Apps/` and a device guide. It’s enough for a first manual install.
+
+A Git checkout also includes everything in the source ZIP. To get one, run `git clone https://github.com/saivishnu2299/pocketlab`.
+
+## Manual installation from the device ZIP
+
+Use this method only for a first install on a working stock card. You can do it entirely in a file manager.
+
+1. Shut down the Brick, remove the card and put it in your computer. Check for the existing `Apps` and `Roms` folders.
+2. If the card already has `Apps/PocketLab`, **stop and [update](#update-pocketlab)**. Replacing the folder can delete installed mini apps and saves.
+3. Copy the extracted **PocketLab** folder into the card’s **Apps** folder. Use the folder inside `runtime/Apps/` if you downloaded the source ZIP.
+4. Check that `Apps/PocketLab/launch.sh` exists directly at that path. Eject the card, put it back in the powered-off Brick, then [check the installation](#check-the-installation-on-the-brick).
 
 ## Computer prerequisites
 
-> **Note:** PocketLAB has only been tested on an Apple Silicon Mac. Intel macOS and Linux are configured but have not been tested on real machines, and Windows has no native setup tools. See [compatibility](COMPATIBILITY.md).
+For the tools below, open a terminal in the folder containing `pocketlab` and `AGENTS.md`. On a Mac, type `cd` followed by a space, drag the folder into Terminal and press Return. Run every `./pocketlab` command from there.
 
-- **Python 3.9+** for card setup and **3.12+** for building mini apps. macOS includes Python 3.9; if `python3` is missing, run `xcode-select --install`. For app development on macOS, `brew install python` or the [Python installer](https://www.python.org/downloads/) provides 3.12+. On Linux, use your distribution's package. Check with `python3 --version`; installing a new Python does not help if your terminal still selects an older one.
-- **ADB, for USB operations only:** install [Android SDK Platform Tools](https://developer.android.com/tools/releases/platform-tools) and make `adb` available in your terminal. On macOS with Homebrew: `brew install --cask android-platform-tools`. On Debian/Ubuntu: `sudo apt install adb`. Check with `adb version`.
-- **A card reader and bsdtar, for new-card preparation:** bsdtar is included in macOS. Debian/Ubuntu: `sudo apt install libarchive-tools`. Check with `bsdtar --version`.
-- **For desktop previews and repository tests only:** Clang, make, and SDL2 development files. macOS: install Xcode command-line tools with `xcode-select --install` if needed, plus `brew install sdl2`. Debian/Ubuntu: `sudo apt install clang make libsdl2-dev`. These are not prerequisites for installing PocketLAB or building ordinary ARM64 mini apps.
+| Task | What you need |
+| --- | --- |
+| Copy the app by hand | A card reader and a file manager |
+| Use the setup tools on a working card | macOS or Linux, Python 3.9+ and a card reader |
+| Prepare a blank card | The same tools plus `bsdtar` and an internet connection |
+| Install or update over USB | macOS or Linux, Python 3.9+, ADB and a USB data cable |
+| Use Studio or send a mini app | macOS or Linux, Python 3.12+, ADB and a USB data cable |
+| Build a mini app on your computer | Python 3.12+ on macOS or Linux. The SDK downloads the compiler on first use. |
+| Preview a screen on your computer | Python 3.12+, Clang and SDL2 development files. Repository tests also need Make. |
 
-The PocketLAB SDK downloads its pinned compiler and SDL sources itself. You do not need a connected Brick, system cross compiler, Docker, or a device-library dump to build. First SDK setup needs Internet; cached builds work offline. The stock SD base is a separate approximately 400 MiB download for new cards only.
+**Python.** Check `python3 --version` in the terminal you’ll use. On macOS, `xcode-select --install` provides command-line tools if missing. For app development, install a recent [Python](https://www.python.org/downloads/) or use `brew install python`. On Linux, use your distribution’s package manager.
 
-After installing Python, check the local tools and bundled runtime:
+**ADB.** This tool sends files and commands over USB. Install [Android SDK Platform Tools](https://developer.android.com/tools/releases/platform-tools) or use the package below. Check that `adb version` works in the same terminal.
 
-```sh
-./pocketlab doctor
-```
+| Tool | macOS | Debian or Ubuntu |
+| --- | --- | --- |
+| ADB | `brew install --cask android-platform-tools` | `sudo apt install adb` |
+| Archive reader for blank cards | Included. Check `bsdtar --version`. | `sudo apt install libarchive-tools` |
+| Desktop previews and tests | `xcode-select --install` and `brew install sdl2` | `sudo apt install clang make libsdl2-dev` |
 
-No card or device connection is needed for that check. It does not install prerequisites. To check a USB installation later, open PocketLAB on the Brick and use `./pocketlab doctor --usb`; before the first installation, an "Install PocketLAB first" result is expected.
+Run `./pocketlab doctor` to check the computer and bundled Brick app. This check works without a card or USB connection. It doesn’t install missing software.
 
-## Existing working card — preserves contents
+## Working card in a reader
 
-```sh
-./pocketlab setup --sd /Volumes/TRIMUI
-./pocketlab doctor --sd /Volumes/TRIMUI
-```
+1. Power off the Brick and put the card in your computer.
+2. Double-click **Setup.command** on macOS or run `./pocketlab setup` in an interactive terminal.
+3. Check the card’s name and size. For a working stock card, choose **Install or verify PocketLAB**. If the menu shows a different action, check the [card guide](#choose-a-setup-path) before continuing.
+4. Wait for verification, then eject the card. If automatic ejection fails, use your file manager.
+5. Reinsert the card while the Brick is off. [Open PocketLAB](#check-the-installation-on-the-brick).
 
-Replace the mount path with yours. A working stock card has `Apps` and `Roms` directories. Setup verifies an identical PocketLAB installation without rewriting its files. If it finds a different runtime, it stages the changed files and retains a rollback copy of the previous runtime. Installed apps, saves, settings, and scores stay in place. This path skips the stock download.
+For a terminal without an interactive menu, run `./pocketlab cards` and use the `next` command for the correct card. A working card should show `stock` or `stock-with-pocketlab`. To check it again before ejecting, use `./pocketlab doctor --sd CARD`.
 
-Use `--eject` on the setup command to eject the card on macOS or unmount the selected volume on Linux. Safely remove the card, insert it into the powered-off Brick, and open **Apps → PocketLAB** after boot. After an update, this first launch completes the startup check. If setup reports a pending recovery, follow [the recovery steps](TROUBLESHOOTING.md).
-
-### Manual installation from the device ZIP
-
-For a first install on an already working stock card, download `PocketLAB-<version>-device.zip` from [Releases](https://github.com/saivishnu2299/pocketlab/releases), extract it, and copy its `Apps/PocketLab` folder into the card's existing `Apps` folder. The result must be `CARD/Apps/PocketLab/launch.sh`, with no extra archive-name folder in between. Safely eject, insert the card into the powered-off Brick, boot, and open **Apps → PocketLAB**. This copying route needs no Python or SDK.
-
-If `Apps/PocketLab` is already present, use the preserving installer above for an update. Replacing the whole folder manually can discard saved data and your own apps.
-
-## New card
-
-A blank card needs the stock SD base as well as PocketLAB. Choose **Prepare new FAT32 card** in guided setup, or connect a blank FAT32 card through a reader and run the command below.
-
-```sh
-./pocketlab prepare-card --sd /Volumes/POCKETLAB --new-card
-./pocketlab doctor --sd /Volumes/POCKETLAB
-```
-
-Setup obtains the pinned official TrimUI `v1.0.0-20260626` SD base from TrimUI, verifies it, and uses the local cache on later runs. The download is about 400 MiB. The extracted base takes about 1.6 GiB across 16,000 files. Setup shows separate copy and verification phases with file counts, bytes, throughput, and an estimate once it measures the rate. The total time depends on the card and reader. Keep the card connected until setup reports completion.
-
-After setup, eject the card, insert it into the powered-off Brick, and open **Apps → PocketLAB**. You can also pass `--eject` to `prepare-card`.
-
-### Resume an interrupted copy
-
-Reconnect the same card and select **Resume card preparation** in guided setup, or rerun the original `prepare-card` command. You can also resume a saved setup with:
-
-```sh
-./pocketlab setup --sd /Volumes/POCKETLAB
-```
-
-Keep the hidden `.pocketlab-preparing` folder on the card. Setup checks the saved record, reuses completed files, and copies missing or incomplete files. Pressing Ctrl-C during preparation exits with status 130 and leaves the saved progress available.
-
-For a partial stock copy made by an older installer or manually, explicitly select that card with:
-
-```sh
-./pocketlab prepare-card --sd /Volumes/POCKETLAB --resume
-```
-
-Use `--resume` explicitly for an older copy, even if the card already has `Apps` and `Roms`. Setup checks existing stock files before adding missing ones. If a file differs from the pinned base, it reports the path and preserves the existing file. Use the regular install path for a working stock card.
-
-### Format and then prepare a new card
-
-On macOS, the interactive `./pocketlab setup` menu's **f. Format a new card** option guides you through disk selection, erasure confirmation, and preparation. For an agent or an explicit command sequence, first list external physical disks:
-
-```sh
-diskutil list external physical
-```
-
-Identify the SD card by its size and device identity, then request a plan:
-
-```sh
-./pocketlab format-card --disk /dev/diskN
-```
-
-Substitute the actual whole **external SD disk**, such as `/dev/disk4`, for `/dev/diskN`. A disk identifier is not the same as a mounted volume path such as `/Volumes/POCKETLAB`. This command is a **plan only**: it reports the device identity, size, FAT32/MBR layout, and a disk-specific confirmation token.
-
-Formatting erases all contents of that disk. Only after checking the plan and explicitly choosing erasure, repeat the command with `--confirm-erasure THE_DISPLAYED_TOKEN`, using the exact token from your plan. The tool resolves downloads and rechecks disk identity before running `diskutil`. No general install or repair command formats the card.
-
-**Formatting alone does not install the stock SD base or PocketLAB.** After formatting succeeds, find the newly mounted volume (normally `/Volumes/POCKETLAB`) and run the `prepare-card` and `doctor --sd` commands above. The interactive menu combines these steps; the explicit `format-card` command does not.
-
-On Linux, use your disk utility to format the selected new card as FAT32 with an MBR partition table, mount it, then use the same `prepare-card` command with its Linux mount path. Automatic raw-disk formatting on Linux is not implemented; native Windows setup is not supported. New cards are not considered hardware-validated merely because file verification passed.
+Throughout this guide, replace `CARD` with the **mounted volume path** printed by `cards`. Put the path in quotes if it contains spaces. For an unlisted card, choose **m** in the menu to enter the path. See [card access problems](TROUBLESHOOTING.md#card-setup) if the card is unreadable.
 
 ## First installation over USB
 
-With a prepared stock card in the powered-on Brick, connect a data cable to the **bottom USB-C port**, wake it, and keep the stock **USB Storage** app closed. After installing ADB, `adb devices` should show the Brick with state `device`. Run:
+Leave a working stock card in the powered-on Brick. Use the **bottom USB-C port** and a data cable. Close **USB Storage**. Run `adb devices` and check that the Brick appears with state `device`.
+
+After confirming the model is **TG4040**, run the following from the full project folder.
 
 ```sh
 ./pocketlab install --usb --confirm-model TG4040
 ```
 
-Use `--confirm-model TG4040` only after checking the device model. The first installation checks stock TrimUI paths and ARM64 architecture; it does not infer TG4040 from ARM64 alone. Open **Apps → PocketLAB** on the Brick, then run `./pocketlab doctor --usb`. Subsequent installs verify the package identity and request a restart if PocketLAB is running. With multiple ADB devices, add `--serial DEVICE_ID` to each USB command. No custom ADB service is enabled.
+The installer checks for the stock system and ARM64 architecture. It relies on you to confirm the model. It uses the Brick’s existing USB connection and enables no new services. If several devices are connected, add `--serial DEVICE_ID` to your USB commands.
+
+Open **Apps → PocketLAB** yourself after the first install. A message to install PocketLAB from `doctor --usb` is expected before the first install.
+
+## Update PocketLAB
+
+**Keep the existing `Apps/PocketLab` folder in place.** Use the full project on macOS or Linux to update from 1.x or to install a newer 2.x build. The installer keeps your mini apps, saves, settings and scores and makes a rollback copy.
+
+Choose **one** command based on how you got the project and how you connected the Brick.
+
+| Project on your computer | Card in a reader | Brick connected by USB |
+| --- | --- | --- |
+| Newly extracted source ZIP | `./pocketlab setup --sd CARD --eject` | `./pocketlab install --usb --confirm-model TG4040` |
+| Git checkout | `./pocketlab update --sd CARD --eject` | `./pocketlab update --usb --confirm-model TG4040` |
+
+- **Card reader.** Run `./pocketlab cards` first and replace `CARD` with the correct mounted path.
+- **USB.** Confirm the model is TG4040, keep the card inside, use the bottom port and close USB Storage.
+- **Source ZIP.** Extract into a new folder. Keep your old `miniapps/` projects or copy them across without overwriting other work.
+- **Git.** The updater runs `git pull --ff-only` first. It stops if you’ve edited tracked files. Your local projects under `miniapps/` stay in place.
+
+Open PocketLAB once after the update to complete its startup check. A USB update can restart a running copy automatically. If installation was interrupted or the app won’t open, use [PocketLAB recovery](TROUBLESHOOTING.md#recover-pocketlab).
 
 ## Check the installation on the Brick
 
-1. Open **Apps → PocketLAB** and check the library. A fresh install has exactly **ESP32 detector** and **Starfall**. An update preserves any mini apps already installed.
-2. Open each included app and use the physical controls. Follow the [device guide](DEVICE.md); a successful computer-side checksum check cannot establish that display, audio, input, or a connected board works on your hardware.
-3. For development, keep PocketLAB open and USB Storage closed, with the computer connected to the bottom port. `./pocketlab doctor --usb` should report the connection and running controller as OK before you create your first app.
-
-If something fails, use [troubleshooting](TROUBLESHOOTING.md). Reformatting is not an installation-repair step.
+Turn on the Brick and open **Apps → PocketLAB**. A fresh install shows **ESP32 detector** and **Starfall**. Existing mini apps should still appear after an update. Launch Starfall with **A** to try the display, buttons and sound. See the [device guide](DEVICE.md) for controls.
 
 ## First app
 
-App development happens over USB, not through the SD card. Keep the card in the Brick, connect the computer to the Brick's **bottom USB-C port** with a data cable, open PocketLAB, and keep USB Storage closed.
+Leave the card in the Brick for app development. **Setup.command** manages the card. **Studio.command** creates apps over USB.
+
+1. Open PocketLAB on the Brick. Close USB Storage and plug the computer into the bottom USB-C port.
+2. From the matching 2.0 source folder, run `./pocketlab doctor --usb`. Look for **OK** beside `usb` and `controller`. Check that Python is at least 3.12.
+3. Double-click **Studio.command** on a Mac or run `./pocketlab studio --usb`. Keep the window open during the first compiler download.
+4. On the Brick, wait for **STUDIO CONNECTED** or press **Start** in the library. [Choose a starter](../README.md#create-from-the-brick) and press **A** to build and open it.
+
+You can also skip the picker. With the library open and Studio stopped, run `./pocketlab create "Study Timer" --kit timer --usb`. The SDK prints the new project’s path. See [how to edit and update it](../SDK.md#edit-an-existing-app).
+
+## New card
+
+Use an **empty FAT32 card**. A working stock card already has the files it needs. Skip this section for an ordinary installation or update.
+
+Choose **Prepare new FAT32 card** in guided setup, or confirm the empty card’s mounted path with `./pocketlab cards` and run the following commands.
 
 ```sh
-./pocketlab doctor --usb
-./pocketlab new miniapps/my-app --name "My app"
-./pocketlab run miniapps/my-app --usb
+./pocketlab prepare-card --sd CARD --new-card
+./pocketlab doctor --sd CARD
 ```
 
-This builds, transfers, and opens the generated starter. Edit `miniapps/my-app/app.c`, `app.json`, and artwork directly or ask your local agent. Then watch for source changes:
+Setup downloads and verifies the official TrimUI SD base, then copies about 1.6 GiB across 16,000 files. The download is about 400 MiB and is cached for later runs. A slow card can take an hour. Keep it connected through copying and verification.
 
-```sh
-./pocketlab watch miniapps/my-app --usb
-```
+Eject the card, insert it into the powered-off Brick and [check the installation](#check-the-installation-on-the-brick). You can also add `--eject` to `prepare-card` if you plan to skip the separate check in the reader.
 
-The first usable frame acknowledges readiness. **Ctrl-C** stops watching but leaves the app installed and running. Use `./pocketlab library --usb` to return. Unplug the computer and reopen the app from the library to test standalone operation and saved state. Use a different project folder for each additional app; `new` refuses to overwrite one that already exists. The [PocketLAB SDK guide](../SDK.md) explains app structure and lifecycle requirements.
+### Resume an interrupted copy
 
-The default library contains only ESP32 detector and Starfall until you install your own apps. Your coding agent runs on the computer; PocketLAB runs the resulting native mini app on the Brick. Remote AI services are optional features of individual apps, not required by PocketLAB.
+Keep the hidden `.pocketlab-preparing` folder. Reconnect the **same card**. Select **Resume card preparation** or run `./pocketlab setup --sd CARD`. The installer checks completed files and continues where it stopped.
+
+For an older or manual partial copy without a preparation record, use `./pocketlab prepare-card --sd CARD --resume` explicitly. If a file differs from the pinned base, the installer reports its path and keeps the existing file.
+
+### Format and then prepare a new card
+
+**Formatting erases the entire selected disk.** This is only for a new or disposable card you explicitly want to erase. Never format a card to fix a PocketLAB installation.
+
+On macOS, choose **f. Format a new card** in guided setup for a walkthrough. For a manual plan, run `diskutil list external physical`, identify the external card by its size and identity, then run `./pocketlab format-card --disk /dev/diskN` with its whole-disk identifier. A mounted volume path is not a disk identifier.
+
+The first command only shows a plan. Check the exact disk, FAT32/MBR layout and confirmation token. Only if you choose to erase that specific disk, repeat the command with `--confirm-erasure THE_DISPLAYED_TOKEN`. The tool checks the disk identity again before erasing it. Get a new plan if the device changes.
+
+On Linux, use your disk utility to format the chosen empty card as FAT32 with an MBR partition table. Mount it and use its Linux path.
+
+After manual formatting on either platform, find the newly mounted card and [prepare it](#new-card) to install the stock files and PocketLAB. The interactive macOS menu combines formatting and preparation.

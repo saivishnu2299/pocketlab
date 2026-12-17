@@ -36,7 +36,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang make libsdl2-dev libarchive-tools
       - run: make test
       - run: make brick
-      - run: python3 tests/sdk_smoke.py
+      - run: make sdk-test
       - run: make renders
       - run: python3 tools/release.py runtime
       - run: make check

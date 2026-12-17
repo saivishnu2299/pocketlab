@@ -1,18 +1,31 @@
 # Validation record
 
-This file records what has been checked on real hardware, what has only been checked on a computer, and what is still untested. A passing desktop preview, CI run or file verification is not proof that something works on the Brick, so hardware results are listed separately.
-
 ## Current status
 
-| Area | Status |
+| PocketLAB 2.0 check | What was verified |
 | --- | --- |
-| SD-card setup on macOS (Apple Silicon) | Verified on a real 7.7 GB card from a clean copy of the source ZIP, with only macOS's bundled Python 3.9: first install, update, rollback, blank-card preparation, interrupt and resume, and eject. Hashing every file on the card showed that only PocketLAB's own files changed. |
-| Boot on the Brick | Verified on a TG4040 running stock firmware **1.1.1** (Linux 4.9.191, SDL 2.30.8). A blank card prepared by `prepare-card --new-card` booted, and PocketLAB 1.1.0 started at 1024×768 and exited cleanly. |
-| Apps-screen icon | Verified on the Brick: one icon, after the double-icon fix of 14 November 2026. |
-| ESP32 detector and Starfall | Both worked on the Brick from an earlier card on 11 November 2026. Earlier development testing covered the controls, display, Starfall gameplay and audio, and passive ESP32 detection. The app code is frozen and has not changed since. |
-| Mini apps over USB (`run`, `watch`) | Verified with the original development build. Not yet repeated from the public repository. |
-| Linux and Intel macOS hosts | Configured, with pinned toolchains and a CI workflow for macOS and Ubuntu. Not yet run on real machines. |
-| Windows | No setup tools. Install by copying the device ZIP by hand. |
+| Earlier 2.0 development build on a stock Brick Pro over USB | Updated PocketLAB, opened the library and Studio picker, launched a starter, sent a second build with asset reuse, restored the earlier build and returned to the library. The restored app’s first frame matched the original. The firmware version for this run was not recorded. |
+| Apple Silicon Mac | Built all five starters for ARM64 and previewed each one on the Mac. Automated tests cover picker input and requests. |
+| Still to check on the Brick | Boot and update with the final 2.0.0 binary, full controller coverage in the picker, starter audio quality and unplugging the cable during creation. |
+
+See [compatibility](COMPATIBILITY.md) for other computers and firmware coverage.
+
+### Local release checks on 17 December 2026
+
+These checks ran on an Apple Silicon Mac with macOS 27.3, Apple Clang 21 and SDL 2.32.10. They used temporary projects, a simulated USB connection and a disposable FAT32 disk image. No physical Brick or SD card was used.
+
+- All 117 automated tests passed, along with the native sanitizer checks, 180,000 simulated gameplay frames, 18 render comparisons and the SDK smoke tests. All five starter projects built for ARM64 and rendered distinct first frames at 1024 × 768.
+- The compact index retained two cover textures after browsing 126 full-size app thumbnails alongside the two built-ins. A native Counter project kept its saved value through an incremental update and restoration of the previous executable.
+- The FAT32 test interrupted and resumed a synthetic stock-file copy, installed 1.1, updated to 2.0, verified, restored 1.1 and updated again. The test app, saves, settings, artwork and stock files kept their hashes and modification times.
+- A clean source ZIP passed host diagnostics with Python 3.9 and 3.12. The ARM64 build used the pinned compiler and SDL headers and matched the bundled executable byte for byte. The source and device archives passed their SHA-256 checks.
+
+### Earlier hardware checks
+
+These checks predate 2.0. The [test history](#test-history) records the versions used.
+
+- **Card setup.** A clean source ZIP and macOS’s bundled Python 3.9 were used on an Apple Silicon Mac with a 7.7 GB card. Checks covered first install, update, rollback, blank-card preparation, interrupted copy, resume and eject. File hashes confirmed that an update changed only PocketLAB files.
+- **Boot.** A prepared card booted on a TG4040 running stock firmware 1.1.1. The Apps menu showed one PocketLAB icon. PocketLAB 1.1.0 opened at 1024 × 768 and exited cleanly.
+- **Apps and USB.** Earlier tests covered controls, display, Starfall gameplay and audio, passive ESP32 detection and USB watch mode.
 
 ## Known limitations
 
@@ -32,7 +45,7 @@ Open an issue with the PocketLAB version, the Brick's firmware version (Settings
 
 ## Test history
 
-The shell source, assets, fonts, and bundled vendor header are frozen in tests/baseline/ui-source.json. The public-name change to PocketLAB intentionally updates branding strings in main.c and control.c and the corresponding render baselines; app logic, assets, and controls remain unchanged. Only ESP32 detector and Starfall are default apps. No personal projects or their data belong to this release.
+The shell source, assets, fonts, and bundled vendor header are frozen in tests/baseline/ui-source.json. The 2.0 refresh intentionally updates the library, settings, guide, dialogs and artwork. The original detector, title and gameplay render comparisons remain in the suite. Only ESP32 detector and Starfall are default apps. No personal projects or their data belong to this release.
 
 Local preparation completed on 10 November 2026. Prior development-device observations apply to the original shell, not automatically to new provisioning/recovery tools.
 

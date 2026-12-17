@@ -6,7 +6,7 @@ Publication is a separate human decision. No tool/workflow in this repository pu
 
 1. Use a clean checkout on a supported host; install native test dependencies from [INSTALL.md](INSTALL.md).
 2. Run `make test`, `make brick`, `make sdk-test`, and `make renders`. These operate locally and never deploy or format a card.
-3. Run `python3 tools/release.py runtime` to regenerate the bundled runtime from build/pocketlab, packaging files, notices, and DEVICE.md. Verify VERSION matches the unchanged shell/controller version. Keep runtime in the public repository so a clone can install without compiling.
+3. Run `python3 tools/release.py runtime` to regenerate the bundled runtime from build/pocketlab, packaging files, notices, and DEVICE.md. Verify VERSION matches the shell and controller versions. Keep runtime in the public repository so a clone can install without compiling.
 4. Update release-files.txt deliberately for public source additions/removals. It is an exact allowlist; build, dist, user apps under miniapps/, data, device dumps, and caches are excluded. Only miniapps/README.md is included to provide the app workspace in a fresh checkout. Runtime files are separately verified against their own complete manifest.
 5. Run `make check`, then `python3 tools/release.py bundle`. Inspect both ZIP inventories and SHA256SUMS in dist/. Archive entry order, timestamps, and permissions are normalized.
 6. Extract the source ZIP into a new folder. Run doctor, tests, and an ARM build without a device or private cache. Exercise install, verify, interrupt, resume, update, and recovery on a disposable FAT32 volume. Check that existing app and data hashes match after the update and recovery.

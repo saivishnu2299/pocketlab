@@ -78,4 +78,5 @@ Then report the result (section 7).
   - USB: open, or close and reopen, **Apps → PocketLAB** on the Brick. Don't mention the card.
   - Computer only: nothing changed on the Brick yet. Give the commands `update` printed, for later.
 - A fresh install shows **ESP32 detector** and **Starfall**; an update also keeps the user's mini apps. After an update, the first launch finishes the startup check.
+- From the library, Start opens Create, X shows details, Y switches view and Select opens settings. `./pocketlab studio --usb` opens the starter picker when a user requests creation.
 - Offer the next step: making a mini app over USB with pocketlab-miniapp. Otherwise leave the card and device alone.

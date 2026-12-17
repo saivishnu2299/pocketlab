@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0
+
+- **Create on the Brick.** Start [Studio](README.md#create-from-the-brick) on your computer, then pick Pulse, Orbit, Afterglow, Focus or Counter on the Brick. Studio opens the app and leaves an editable project on your computer.
+- **Browse your library.** Switch between full-screen artwork and a compact index, pin favorites and return to the last app you selected.
+- **Coming from 1.x?** In the library, **X** opens details, **Y** switches views, **Start** opens Create and **Select** opens settings and the quick guide. [Update while keeping apps and saves](docs/INSTALL.md#update-pocketlab).
+- **Build and revise.** The [PocketLAB SDK](SDK.md) can preview a starter, remix a project, reuse unchanged files over USB and restore a previous build. Screenshots and timing traces are opt-in.
+- **Keep projects private.** Release archives exclude user projects and saves. A fresh installation still includes only ESP32 detector and Starfall.
+- **Existing projects.** The SDK now reserves `art`, `control` and `updates` for PocketLAB data. If your project uses one of these IDs, [copy it to a new ID](SDK.md#app-contract) before sending another build.
+
 ## 1.1.0 — first public release
 
 - `./pocketlab update --sd CARD` or `--usb --confirm-model TG4040` runs `git pull --ff-only` and then updates PocketLAB on the Brick. It stops before changing anything when tracked files have local edits. Mini apps in `miniapps/` are never touched.

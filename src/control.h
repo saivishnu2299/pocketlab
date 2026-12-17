@@ -8,6 +8,7 @@ typedef struct {
 } ControlRequest;
 bool control_init(const char *root);
 void control_close(void);
+void control_capture(bool enabled);
 bool control_read(ControlRequest *request);
 void control_reply(const ControlRequest *request, bool ok, const char *message);
 void control_status(const char *state, const char *app, pid_t child, const char *session,

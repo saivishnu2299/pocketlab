@@ -11,6 +11,8 @@ typedef struct {
 extern SDL_Renderer *renderer;
 extern const Color PAPER, INK, MUTED, BLUE, MINT, NIGHT, LINE;
 bool ui_init(const char *asset_dir);
+bool ui_library_fonts(const char *dir);
+void display_type(float x, float y, float limit, int size, bool italic, Color c, const char *s);
 void ui_destroy(void);
 void fill(float x, float y, float w, float h, Color c);
 void line(float x, float y, float x2, float y2, Color c);

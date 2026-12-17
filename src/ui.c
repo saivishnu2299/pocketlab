@@ -16,8 +16,9 @@ typedef struct {
     float ascent;
     int size;
 } Font;
-static Font fonts[3][8];
+static Font fonts[5][8];
 static bool mono_mode;
+static int display_face;
 static const int sizes[] = {15, 18, 22, 28, 36, 48, 64, 84};
 float clampf(float x, float a, float b) {
     return x < a ? a : x > b ? b : x;
@@ -25,13 +26,15 @@ float clampf(float x, float a, float b) {
 static void color(Color c) {
     SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, c.a);
 }
-bool ui_init(const char *dir) {
-    for (int b = 0; b < 3; b++) {
+static bool load_faces(const char *dir, int start, int end) {
+    for (int b = start; b < end; b++) {
         char path[1024];
         snprintf(path, sizeof path, "%s/%s", dir,
-                 b == 2 ? "IBMPlexMono-Regular.ttf"
-                 : b    ? "Barlow-SemiBold.ttf"
-                        : "Barlow-Regular.ttf");
+                 b == 4   ? "Barlow-BlackItalic.ttf"
+                 : b == 3 ? "Barlow-ExtraBold.ttf"
+                 : b == 2 ? "IBMPlexMono-Regular.ttf"
+                 : b      ? "Barlow-SemiBold.ttf"
+                          : "Barlow-Regular.ttf");
         FILE *f = fopen(path, "rb");
         if (!f)
             return false;
@@ -56,7 +59,7 @@ bool ui_init(const char *dir) {
         }
         int ascent;
         stbtt_GetFontVMetrics(&info, &ascent, NULL, NULL);
-        for (int k = 0; k < 8; k++) {
+        for (int k = b >= 3 ? 7 : 0; k < 8; k++) {
             Font *font = &fonts[b][k];
             font->size = sizes[k];
             font->ascent = ascent * stbtt_ScaleForPixelHeight(&info, (float)sizes[k]);
@@ -97,14 +100,22 @@ bool ui_init(const char *dir) {
     }
     return true;
 }
+bool ui_init(const char *dir) {
+    return load_faces(dir, 0, 3);
+}
+bool ui_library_fonts(const char *dir) {
+    return load_faces(dir, 3, 5);
+}
 void ui_destroy(void) {
-    for (int b = 0; b < 3; b++)
+    for (int b = 0; b < 5; b++)
         for (int k = 0; k < 8; k++) {
             SDL_DestroyTexture(fonts[b][k].texture);
             fonts[b][k].texture = NULL;
         }
 }
 static Font *getfont(int size, bool bold) {
+    if (display_face && fonts[display_face][7].texture)
+        return &fonts[display_face][7];
     int i = 0;
     while (i < 7 && sizes[i] < size)
         i++;
@@ -192,6 +203,14 @@ void text(float x, float y, int size, bool bold, Color c, const char *s) {
         SDL_RenderCopyF(renderer, f->texture, &src, &dst);
         pen += g->xadvance * sc;
     }
+}
+void display_type(float x, float y, float limit, int size, bool italic, Color c, const char *s) {
+    display_face = italic ? 4 : 3;
+    float width = text_width(s, size, true);
+    if (width > limit)
+        size = (int)(size * limit / width);
+    text_fit(x, y, limit, size < 25 ? 25 : size, true, c, s);
+    display_face = 0;
 }
 void text_fit(float x, float y, float maxw, int size, bool bold, Color c, const char *s) {
     char b[512];

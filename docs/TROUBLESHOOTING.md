@@ -1,26 +1,77 @@
-# Troubleshooting
+# Troubleshooting PocketLAB
 
-Run commands from the PocketLAB repository folder on your computer. Start with `./pocketlab doctor` for local prerequisites/runtime, `./pocketlab doctor --sd CARD` for an installed card in a reader, or `./pocketlab doctor --usb` after opening PocketLAB on the connected Brick. Replace `CARD` with your actual mounted card path. Diagnostics return a nonzero exit status on failure; add `--json` for machine-readable output.
+Use the **source ZIP or Git checkout** on your computer. Open a terminal in the folder containing `pocketlab` and `AGENTS.md`. Replace `CARD` with the mounted path from `./pocketlab cards`, and `ID` with the app ID shown in **X → Details**.
 
-- **Python missing or too old:** check `python3 --version` in the same terminal. Card setup needs 3.9+ (macOS: `xcode-select --install`); building mini apps needs 3.12+. See the [prerequisite instructions](INSTALL.md#computer-prerequisites), then ensure `python3` selects that installation.
-- **"Operation not permitted" on macOS, or `cards` shows `unreadable`:** macOS privacy settings block the terminal or agent app from reading removable volumes. Allow that app in System Settings → Privacy & Security → Files & Folders (Removable Volumes), or in Full Disk Access, then retry. The card is not damaged.
-- **Setup menu cannot run in the agent's terminal:** `./pocketlab setup` needs an interactive terminal. Use explicit flags from the [installation guide](INSTALL.md), such as `setup --sd CARD` or `install --usb --confirm-model TG4040`, after selecting the correct setup path.
-- **Card missing from `cards` or the setup list:** check that it appears in your file manager, then pass its mounted volume root explicitly with `setup --sd CARD` (or choose **m** in the menu). A working stock card has `Apps` and `Roms` directories. For a blank FAT32 card, use `./pocketlab prepare-card --sd CARD --new-card`.
-- **Card was formatted but has no apps:** the explicit `format-card` command only formats it. Run `prepare-card --sd CARD --new-card` to install the stock SD base and PocketLAB, then `doctor --sd CARD`. Do not run new-card preparation on a card containing files you want to keep.
-- **Stock copy interrupted:** keep the hidden `.pocketlab-preparing` folder. Reconnect the same card and run `./pocketlab setup --sd CARD` or repeat the original `prepare-card` command. For a partial copy from before this installer, use `./pocketlab prepare-card --sd CARD --resume`. If setup finds a conflict, it identifies the path and preserves the existing file.
-- **No ADB device:** use a data-capable cable in the bottom port, wake the Brick, close USB Storage, and inspect `adb devices`. With multiple devices supply --serial. On Linux check the host's USB permissions.
-- **PocketLAB not installed:** this is expected from `doctor --usb` before the first installation. Use the complete bundled runtime with `./pocketlab setup --sd CARD`, or `./pocketlab install --usb --confirm-model TG4040` on a prepared stock card. Open Apps → PocketLAB afterward and repeat diagnostics.
-- **Controller not running:** open Apps → PocketLAB. USB installation can create the launcher entry; the user opens it the first time.
-- **Setup finished but eject failed:** eject the card in your file manager. Setup has already verified the copied files.
-- **Build failure:** the previous binary/installed app is retained. Fix source and retry. setup --sdk explicitly prepares the compiler cache. A checksum failure requires inspecting/removing only the named cached download, never formatting a card.
-- **App misses readiness:** call pocketlab_ready() after the first usable frame and declare ready=file. Startup rollback restores the previous code package; data migration and later application logic are the app author's responsibility.
-- **Lost USB acknowledgement:** inspect status/logs before retrying; the operation may have completed.
-- **Shell update waiting for its first launch:** eject the card, insert it into the Brick, and open PocketLAB. The launcher checks startup and restores the prior runtime if startup fails.
-- **Interrupted shell update:** the pending record is `data/pending-shell-update`. With the card in a reader, use `./pocketlab recover --sd CARD`. With USB connected to the Brick, use `./pocketlab recover --usb`. Both use the recorded runtime backup. Very old launchers may need the explicit recovery command after an interruption.
-- **Restore a previous version:** `./pocketlab backups --sd CARD` lists available backups. Choose a token or an older `.PocketLab.backup-*` name and run `./pocketlab recover --sd CARD --backup NAME`. Recovery preserves the current apps and saves.
-- **Disk getting full:** new card setup needs room for the remaining stock files. Runtime updates need room for the changed files and a small rollback copy. `./pocketlab backups --sd CARD` lists retained backups. After testing the current app, `--prune --keep 2` can remove older backups while protecting pending recovery.
-- **Visible USB board without a serial port:** stock drivers or USB mode may not expose a serial interface. Passive bridge discovery is not an ESP32 identity or firmware protocol guarantee.
+| What are you checking? | Run |
+| --- | --- |
+| Computer and bundled Brick app | `./pocketlab doctor` |
+| Card in a reader | `./pocketlab doctor --sd CARD` |
+| Brick connected by USB | `./pocketlab doctor --usb` |
 
-Logs are in Apps/PocketLab/data/pocketlab.log (previous run: pocketlab.previous.log). Remove device identifiers, personal paths, and app data before attaching logs to an issue. Never upload an entire card or development cache.
+Read the first **FIX** line and its suggested action. A **WARN** line can describe a limitation even when the check succeeds. For automation, add `--json`. Failed checks return a nonzero exit status.
 
-Only one PocketLAB setup process can use the selected card at a time. If setup reports another process, let that process finish or close it before retrying. For a stuck USB installer lock on the Brick, check status and recovery first. Rebooting the Brick clears its temporary lock.
+## Studio and USB
+
+### The Brick says “Connect your computer”
+
+1. Leave the card in the Brick. Wake it, close **USB Storage** and open **Apps → PocketLAB**.
+2. Use a data cable in the **bottom USB-C port**. A charging cable can power the Brick without connecting it. The rear **HOST** port is for accessories.
+3. Run `adb devices`. Look for one entry marked `device`. If none appears, try another data cable or port. On Linux, check USB permissions. With multiple devices, add `--serial DEVICE_ID` to your USB commands.
+4. Run `./pocketlab doctor --usb`. Check for **OK** beside both `usb` and `controller`. If the controller is missing, open PocketLAB on the Brick. If it isn’t installed, follow [first installation](INSTALL.md).
+5. Start **Studio.command** on a Mac or run `./pocketlab studio --usb`. Keep the window open. Press **Start** in the library to reopen the picker.
+
+If you only see **Setup.command**, check that you have the full 2.0 source folder. If Studio asks for a newer version, [update PocketLAB on the Brick](INSTALL.md#update-pocketlab) too.
+
+### Studio closes or the first build stalls
+
+Check `python3 --version` and `adb version` in the terminal running Studio. Card setup accepts Python 3.9+. Building apps needs **Python 3.12+**. See [computer prerequisites](INSTALL.md#computer-prerequisites).
+
+The first build downloads a compiler and SDL files. Use `./pocketlab setup --sdk` to prepare them separately. If a checksum fails, inspect the named download in the computer’s cache before retrying. The SD card needs no changes.
+
+### The app didn’t open or the cable came loose
+
+Check `./pocketlab status --usb` and `./pocketlab logs --usb` before trying again. The Brick may have opened the app even if the computer missed the reply.
+
+- **Build failed.** The previous installed build stays in place. Fix the existing project, then run `./pocketlab run PATH --usb` with its folder path. Choosing the starter again creates a new project.
+- **App failed during startup.** Declare `"ready": "file"` in `app.json` and call `pocketlab_ready()` after presenting the first usable frame. An update that misses the startup check normally rolls back to the previous build. See the [app contract](../SDK.md#app-contract).
+- **App stopped responding.** Run `./pocketlab library --usb` to request a return to the library. Unsaved work may be lost.
+
+### I want an earlier version of one mini app
+
+Run `./pocketlab history ID --usb`. Copy the full revision you want, then run `./pocketlab restore ID REVISION --usb`. This opens a retained build on the Brick. Your computer’s source and the app’s current saves stay in place. Back up saves first if an older version may read them differently.
+
+For a problem with PocketLAB itself, use [PocketLAB recovery](#recover-pocketlab).
+
+## Card setup
+
+| Symptom | What to do |
+| --- | --- |
+| PocketLAB is missing from Apps | Check that `Apps/PocketLab/launch.sh` exists on the card without an extra ZIP folder around it. Eject the card and start the Brick with the card inserted. |
+| macOS says “Operation not permitted” or `cards` reports `unreadable` | In **System Settings → Privacy & Security → Files & Folders**, allow **Removable Volumes** for the terminal or agent app you used. Retry from that app. |
+| The card is missing from the menu | Confirm that it appears in your file manager. Use **m** to enter the mounted path or follow [guided setup](INSTALL.md#working-card-in-a-reader). |
+| An agent can’t use the interactive menu | Run `./pocketlab cards` and follow the `next` command for the correct card. Confirm before preparing a blank card. |
+| A newly formatted card has no apps | Formatting only creates the filesystem. [Prepare the empty card](INSTALL.md#new-card) to add stock files and PocketLAB. |
+| Stock copy stopped midway | Keep the hidden preparation folder and [resume on the same card](INSTALL.md#resume-an-interrupted-copy). |
+| Verification passed but ejection failed | Close files on the card and eject it through your file manager. No reinstall is needed. |
+| Another setup is running | Let it finish before retrying. If a USB installer lock persists, check recovery status before rebooting the Brick to clear the temporary lock. |
+
+## Recover PocketLAB
+
+**Never format a card to repair an installation.** If an update is waiting for a first launch, open PocketLAB on the Brick. The launcher checks startup and restores the previous version if the check fails.
+
+For an interrupted update, use the recorded backup with **one** of these commands.
+
+| Connection | Command |
+| --- | --- |
+| Card in a reader | `./pocketlab recover --sd CARD` |
+| Brick over USB | `./pocketlab recover --usb` |
+
+To select an older PocketLAB backup, use `./pocketlab backups --sd CARD` and then `./pocketlab recover --sd CARD --backup NAME`. Supply the exact token or older backup name shown in the list. Recovery preserves current mini apps and saves.
+
+If the card is low on space, inspect the backup list first. After verifying the current installation, `./pocketlab backups --sd CARD --prune --keep 2` removes older eligible backups. It protects a pending recovery.
+
+## Hardware and support
+
+A USB board may appear without a serial port if its driver or USB mode is unavailable. See [ESP32 detector](DEVICE.md#esp32-detector) before attempting the optional chip check.
+
+Launcher logs live in `Apps/PocketLab/data/pocketlab.log` and `pocketlab.previous.log`. When [reporting an issue](https://github.com/saivishnu2299/pocketlab/issues), include the PocketLAB version, Brick model and firmware, computer OS and the relevant error. Remove personal paths, device identifiers, credentials and app data. Keep card images, private projects and build caches local.

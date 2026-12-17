@@ -13,7 +13,7 @@ static unsigned le16(const unsigned char *p) {
 }
 
 /* Validate dimensions and pixel extent before SDL allocates any image memory. */
-static SDL_Surface *read_bmp(const char *path) {
+SDL_Surface *cover_read_bmp(const char *path) {
     SDL_RWops *file = SDL_RWFromFile(path, "rb");
     if (!file)
         return NULL;
@@ -77,7 +77,7 @@ void cover_load(Cover *cover, SDL_Renderer *renderer, const char *directory, con
     SDL_Surface *surface = NULL;
     int n = snprintf(path, sizeof path, "%s/cover.bmp", directory);
     if (n > 0 && n < (int)sizeof path)
-        surface = read_bmp(path);
+        surface = cover_read_bmp(path);
     cover->from_file = surface != NULL;
     if (!surface)
         surface = fallback(id, name);

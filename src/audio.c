@@ -100,9 +100,10 @@ void sound(int type) {
         v.duration = .35f;
         break;
     case 6:
-        v.freq = 980;
-        v.end = 1150;
-        v.duration = .08f;
+        v.freq = 790;
+        v.end = 555;
+        v.duration = .045f;
+        v.volume = .075f;
         break;
     }
     voices[slot] = v;

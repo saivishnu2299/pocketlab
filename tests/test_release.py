@@ -41,11 +41,36 @@ class ReleaseTests(unittest.TestCase):
             (target/'pocketlab').write_bytes(b'broken')
             with self.assertRaises(ValueError):release.verify_runtime(target)
 
+    def test_runtime_rejects_extra_art_even_with_matching_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target=Path(tmp)/'runtime'
+            shutil.copytree(release.RUNTIME,target)
+            extra=target/'assets/fixture.bmp'
+            extra.write_bytes(b'local artwork')
+            path=target/'manifest.sha256.json'
+            manifest=json.loads(path.read_text())
+            manifest['assets/fixture.bmp']=release.digest(extra)
+            path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError,'unexpected files'):
+                release.verify_runtime(target)
+
     def test_manifest_cannot_escape_runtime(self):
         with tempfile.TemporaryDirectory() as tmp:
             target=Path(tmp)/'runtime';shutil.copytree(release.RUNTIME,target)
             p=target/'manifest.sha256.json';data=json.loads(p.read_text());data['../outside']='0'*64;p.write_text(json.dumps(data))
             with self.assertRaises(ValueError):release.verify_runtime(target)
+
+    def test_runtime_guide_must_match_source_even_if_rehashed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)/'runtime'
+            shutil.copytree(release.RUNTIME,target)
+            (target/'README.md').write_text('stale guide')
+            manifest = target/'manifest.sha256.json'
+            hashes = json.loads(manifest.read_text())
+            hashes['README.md'] = release.digest(target/'README.md')
+            manifest.write_text(json.dumps(hashes))
+            with self.assertRaisesRegex(ValueError,'differs from docs/DEVICE.md'):
+                release.verify_runtime(target)
 
     def test_launcher_icon_is_drawn_once(self):
         self.assertEqual(json.loads((release.RUNTIME/'config.json').read_text())['icon'],'')
@@ -72,6 +97,19 @@ class ReleaseTests(unittest.TestCase):
             self.assertNotIn(Path(name).parts[0],{'miniapps','projects','build','dist','data','examples','.git'})
         self.assertIn('templates/native-app/app.c',release.source_files())
         self.assertIn('miniapps/README.md',release.source_files())
+
+    def test_private_paths_are_forbidden_even_if_allowlisted(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(release, 'ROOT', Path(tmp)):
+            for name in ('miniapps/fixture/app.c', 'MiniApps/demo/hero.bmp', 'data/art/demo/hero.bmp',
+                         'build/capture.png', 'projects/local/app.json', 'docs/.env.local',
+                         'runtime/Apps/PocketLab/apps/fixture/app.json', 'docs/private.log',
+                         'docs/build/frame.png', 'docs/._metadata', 'templates/demo/.git/config'):
+                private = Path(tmp)/name
+                private.parent.mkdir(exist_ok=True, parents=True)
+                private.write_text('local fixture')
+                (Path(tmp)/'release-files.txt').write_text(name+'\n')
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError,'Private or generated'):
+                    release.source_files()
 
     def test_archives_have_fixed_names_timestamps_and_permissions(self):
         with tempfile.TemporaryDirectory() as tmp:

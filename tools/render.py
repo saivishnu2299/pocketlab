@@ -13,7 +13,7 @@ import shutil
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-def png_from_bmp(source, target):
+def png_from_bmp(source, target, *, exclusive=False):
     raw = pathlib.Path(source).read_bytes()
     offset = struct.unpack_from('<I', raw, 10)[0]
     width, height = struct.unpack_from('<ii', raw, 18)
@@ -27,7 +27,10 @@ def png_from_bmp(source, target):
         rows.append(b'\x00' + row)
     def chunk(kind, data):
         return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
-    pathlib.Path(target).write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b''))
+    png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0))
+           + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b''))
+    with pathlib.Path(target).open('xb' if exclusive else 'wb') as output:
+        output.write(png)
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
@@ -39,7 +42,7 @@ if __name__ == '__main__':
             device.mkdir(parents=True)
             for key,value in dict(idVendor='046d', idProduct='1234', bDeviceClass='00', product='Generic fixture').items():
                 (device/key).write_text(value)
-        for scene in ('library', 'detector', 'intro', 'game', 'pause', 'over', 'settings', 'help', 'verify', 'quit'):
+        for scene in ('library', 'details', 'create', 'kits', 'progress', 'index', 'detector', 'intro', 'game', 'pause', 'over', 'settings', 'help', 'verify', 'quit'):
             bmp = ROOT/'build'/(scene+'.bmp')
             subprocess.run([str(ROOT/'build/pocketlab-host'), '--root', str(fixture), *(['--sysroot', str(sysroot)] if scene == 'detector' else []), '--render', str(bmp), '--scene', scene], check=True)
             png_from_bmp(bmp, bmp.with_suffix('.png'))
@@ -47,6 +50,7 @@ if __name__ == '__main__':
     for variant in ('native', 'serial', 'no-driver'):
         with tempfile.TemporaryDirectory() as tmp:
             sysroot = pathlib.Path(tmp)
+            shutil.copytree(ROOT/'assets', sysroot/'assets')
             device = sysroot / 'bus/usb/devices/1-1'
             device.mkdir(parents=True)
             fields = dict(idVendor='303a' if variant == 'native' else '10c4', idProduct='1001', bDeviceClass='00', devnum='12', product='ESP32-S3 USB JTAG/serial debug unit' if variant == 'native' else 'CP2102 USB to UART Bridge Controller')
@@ -59,7 +63,7 @@ if __name__ == '__main__':
                 tty.mkdir(parents=True)
                 (tty / 'device').symlink_to(interface)
             bmp = ROOT / 'build' / ('detector-' + variant + '.bmp')
-            subprocess.run([str(ROOT / 'build/pocketlab-host'), '--root', str(ROOT), '--render', str(bmp), '--scene', 'detector', '--sysroot', str(sysroot)], check=True)
+            subprocess.run([str(ROOT / 'build/pocketlab-host'), '--root', str(sysroot), '--render', str(bmp), '--scene', 'detector', '--sysroot', str(sysroot)], check=True)
             png_from_bmp(bmp, bmp.with_suffix('.png'))
 
     expected = json.loads((ROOT/'tests/baseline/render-pixels.json').read_text())

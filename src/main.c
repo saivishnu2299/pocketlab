@@ -16,17 +16,26 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-#define VERSION "1.1.0"
-static const Color ORANGE = {243, 83, 37, 255}, PANEL = {225, 226, 216, 255},
-                   GRAY = {164, 171, 161, 255};
-typedef enum { LIBRARY, DETECTOR, INTRO, PLAY, SETTINGS, HELP, VERIFY, QUIT } Scene;
-typedef struct {
-    char id[64], name[96], description[256], path[PATH_MAX];
-    int builtin;
-    bool ready_signal;
-    Cover cover;
-} MiniApp;
-#define MAX_APPS 128
+#define VERSION "2.0.0"
+#include "library.h"
+static const Color ORANGE = {243, 83, 37, 255};
+typedef enum {
+    LIBRARY,
+    DETECTOR,
+    INTRO,
+    PLAY,
+    SETTINGS,
+    HELP,
+    VERIFY,
+    QUIT,
+    CREATE,
+    DETAILS
+} Scene;
+static bool list_mode, capture, still;
+static Studio studio;
+static int kit;
+static Scene help_return = LIBRARY;
+static float animate_until;
 static MiniApp apps[MAX_APPS];
 static int app_count = 2, selected = 0, device_selected = 0, setting = 0;
 static Scene scene = LIBRARY;
@@ -49,8 +58,8 @@ static bool sound_on = true, saved_score = false;
 static const char *sysroot = NULL;
 static SDL_Joystick *pad = NULL;
 static SDL_JoystickID pad_id = -1;
-static bool held[10], pressed[10];
-enum { LEFT, RIGHT, UP, DOWN, ACCEPT, BACK, EXTRA, ALT, START, HOME_KEY };
+static bool held[11], pressed[11];
+enum { LEFT, RIGHT, UP, DOWN, ACCEPT, BACK, EXTRA, ALT, START, SELECT_KEY, HOME_KEY };
 static float stick_x, nav_repeat;
 static int last_axis_dir;
 static SDL_Thread *scan_thread, *probe_thread;
@@ -121,12 +130,15 @@ static void remember_score(void) {
 static bool json_string(const char *json, const char *key, char *out, size_t cap) {
     char needle[96];
     snprintf(needle, sizeof needle, "\"%s\"", key);
-    const char *p = strstr(json, needle);
-    if (!p)
-        return false;
-    p = strchr(p + strlen(needle), ':');
-    if (!p)
-        return false;
+    /* A title such as "ready" can also be a field name. Match only keys. */
+    const char *p = json;
+    do {
+        p = strstr(p, needle);
+        if (!p)
+            return false;
+        p += strlen(needle);
+        p += strspn(p, " \n\r\t");
+    } while (*p != ':');
     p++;
     while (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')
         p++;
@@ -144,8 +156,48 @@ static bool json_string(const char *json, const char *key, char *out, size_t cap
     out[n] = 0;
     return *p == '\"' && n > 0;
 }
+static void metadata(MiniApp *a, const char *json) {
+    json_string(json, "preview", a->preview, sizeof a->preview);
+    json_string(json, "category", a->category, sizeof a->category);
+    json_string(json, "controls", a->controls, sizeof a->controls);
+    json_string(json, "version", a->version, sizeof a->version);
+    json_string(json, "needs", a->needs, sizeof a->needs);
+    json_string(json, "accent", a->accent, sizeof a->accent);
+    json_string(json, "summary", a->summary, sizeof a->summary);
+    char anchor[4];
+    if (json_string(json, "anchor", anchor, sizeof anchor) && atoi(anchor) > 0 &&
+        atoi(anchor) <= 100)
+        a->anchor = atoi(anchor);
+    char style[16];
+    if (json_string(json, "type", style, sizeof style))
+        a->italic = !strcmp(style, "italic");
+}
+static void save_library(void) {
+    if (still)
+        return;
+    char path[PATH_MAX], tmp[PATH_MAX];
+    snprintf(path, sizeof path, "%s/library.ini", data_dir);
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f)
+        return;
+    fprintf(f, "view %d\nfocus %s\n", list_mode, apps[selected].id);
+    for (int i = 0; i < app_count; i++)
+        if (apps[i].favorite)
+            fprintf(f, "pin %s\n", apps[i].id);
+    int failed = ferror(f);
+    if (!fclose(f) && !failed)
+        rename(tmp, path);
+    else
+        unlink(tmp);
+}
+static int find_app(const char *id);
 static void catalog(void) {
-    for (int i = 0; i < app_count; i++) cover_free(&apps[i].cover);
+    char current[64];
+    snprintf(current, sizeof current, "%s", apps[selected].id);
+    library_release();
+    for (int i = 0; i < app_count; i++)
+        cover_free(&apps[i].cover);
     memset(apps, 0, sizeof apps);
     app_count = 2;
     snprintf(apps[0].id, sizeof apps[0].id, "esp32");
@@ -157,15 +209,23 @@ static void catalog(void) {
     snprintf(apps[1].name, sizeof apps[1].name, "Starfall");
     snprintf(apps[1].description, sizeof apps[1].description, "A small ship. An endless sky.");
     apps[1].builtin = 2;
+    for (int i = 0; i < 2; i++) {
+        snprintf(apps[i].hero, sizeof apps[i].hero, "%s/%s.bmp", asset_dir, apps[i].id);
+        snprintf(apps[i].version, sizeof apps[i].version, "%s", VERSION);
+        snprintf(apps[i].category, sizeof apps[i].category, "%s", i ? "Arcade" : "Hardware");
+        snprintf(apps[i].needs, sizeof apps[i].needs, "%s",
+                 i ? "Offline" : "USB board in rear HOST port");
+        snprintf(apps[i].accent, sizeof apps[i].accent, "%s", i ? "FF6948" : "6BEBC6");
+        snprintf(apps[i].controls, sizeof apps[i].controls, "%s",
+                 i ? "D-pad to move. Hold A to fire. X activates the shield. Start pauses."
+                   : "Left or right selects a board. A reviews the chip check. B returns.");
+    }
+    apps[1].italic = true;
     char dir[PATH_MAX];
     snprintf(dir, sizeof dir, "%s/apps", root);
     DIR *d = opendir(dir);
-    if (!d) {
-        selected = 0;
-        return;
-    }
     struct dirent *e;
-    while ((e = readdir(d)) && app_count < MAX_APPS) {
+    while (d && (e = readdir(d)) && app_count < MAX_APPS) {
         if (e->d_name[0] == '.')
             continue;
         char path[PATH_MAX];
@@ -187,23 +247,119 @@ static void catalog(void) {
         snprintf(a.id, sizeof a.id, "%s", e->d_name);
         json_string(json, "description", a.description, sizeof a.description);
         snprintf(a.path, sizeof a.path, "%s/%s", dir, e->d_name);
+        metadata(&a, json);
+        snprintf(a.hero, sizeof a.hero, "%s/hero.bmp", a.path);
+        snprintf(path, sizeof path, "%s/art/%s/info.json", data_dir, a.id);
+        f = fopen(path, "r");
+        if (f) {
+            json[fread(json, 1, sizeof json - 1, f)] = 0;
+            fclose(f);
+            metadata(&a, json);
+        }
+        if (access(a.hero, R_OK))
+            snprintf(a.hero, sizeof a.hero, "%s/art/%s/hero.bmp", data_dir, a.id);
+        if (access(a.hero, R_OK))
+            a.hero[0] = 0;
         snprintf(path, sizeof path, "%s/launch.sh", a.path);
         if (access(path, R_OK) == 0)
             apps[app_count++] = a;
     }
-    closedir(d);
-    if (selected >= app_count)
+    if (d) {
+        rewinddir(d);
+        while ((e = readdir(d))) {
+            char *end = strrchr(e->d_name, '-');
+            if (!end || strncmp(e->d_name, ".backup-", 8) || end <= e->d_name + 8)
+                continue;
+            char id[64];
+            snprintf(id, sizeof id, "%.*s", (int)(end - e->d_name - 8), e->d_name + 8);
+            int i = find_app(id);
+            if (i >= 0)
+                apps[i].revision_count++;
+        }
+        closedir(d);
+    }
+    char path[PATH_MAX], key[20], val[64];
+    snprintf(path, sizeof path, "%s/library.ini", data_dir);
+    FILE *f = fopen(path, "r");
+    if (f) {
+        int pinned = 0;
+        while (fscanf(f, "%19s %63s", key, val) == 2) {
+            if (!strcmp(key, "pin")) {
+                int i = find_app(val);
+                if (i < 0 || apps[i].favorite)
+                    continue;
+                MiniApp a = apps[i];
+                a.favorite = true;
+                memmove(&apps[pinned + 1], &apps[pinned], (i - pinned) * sizeof a);
+                apps[pinned++] = a;
+            } else if (!current[0] && !still) {
+                if (!strcmp(key, "view"))
+                    list_mode = !strcmp(val, "1");
+                if (!strcmp(key, "focus"))
+                    snprintf(current, sizeof current, "%s", val);
+            }
+        }
+        fclose(f);
+    }
+    selected = find_app(current);
+    if (selected < 0)
         selected = 0;
 }
+static bool busy(void) {
+    return studio.online && strcmp(studio.stage, "ready");
+}
+static void poll_studio(void) {
+    char path[PATH_MAX];
+    struct stat st;
+    Studio next = {0};
+    snprintf(path, sizeof path, "%s/control/studio", data_dir);
+    if (!stat(path, &st) && fabs(difftime(time(NULL), st.st_mtime)) < 25) {
+        FILE *f = fopen(path, "r");
+        if (f) {
+            next.online = fscanf(f, "%32[0-9a-f] %31[a-z] %48[a-z0-9-]", next.session, next.stage,
+                                 next.project) == 3 &&
+                          strlen(next.session) == 32;
+            fclose(f);
+        }
+    }
+    studio = next;
+}
+static void request_kit(void) {
+    char path[PATH_MAX], tmp[PATH_MAX];
+    snprintf(path, sizeof path, "%s/control/create", data_dir);
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    if (!access(path, F_OK)) {
+        char session[33] = {0};
+        FILE *old = fopen(path, "r");
+        if (old) {
+            int matched = fscanf(old, "%32s", session);
+            fclose(old);
+            if (matched == 1 && !strcmp(session, studio.session)) {
+                notice("Waiting for your computer.");
+                return;
+            }
+        }
+    }
+    FILE *f = fopen(tmp, "w");
+    if (!f) {
+        notice("Cannot send request. Check the card.");
+        return;
+    }
+    int sent = fprintf(f, "%s %s\n", studio.session, kit_ids[kit]);
+    if (fclose(f) || sent < 0 || rename(tmp, path))
+        notice("Could not send request.");
+    else
+        sound(4);
+}
 static void set_scene(Scene s) {
+    if (s == HELP)
+        help_return = scene;
     scene = s;
     memset(held, 0, sizeof held);
     memset(pressed, 0, sizeof pressed);
     stick_x = 0;
     nav_repeat = 0;
     last_axis_dir = 0;
-    if (s == LIBRARY)
-        catalog();
 }
 static void start_game(void) {
     game_start(&game, difficulty, (unsigned)SDL_GetTicks());
@@ -286,13 +442,7 @@ static void header(const char *section, bool dark) {
 }
 static void footer(bool dark) {
     line(42, 703, 982, 703, dark ? RGB(45, 55, 65) : LINE);
-    if (scene == LIBRARY) {
-        keycap(42, 724, "A", "open", false);
-        keycap(180, 724, "D-PAD", "select", false);
-        keycap(412, 724, "X", "settings", false);
-        keycap(625, 724, "Y", "guide", false);
-        keycap(812, 724, "B", "exit", false);
-    } else if (scene == DETECTOR) {
+    if (scene == DETECTOR) {
         keycap(42, 724, "B", "library", true);
         keycap(226, 724, "L / R", "board", true);
         keycap(455, 724, "A", "verify chip", true);
@@ -301,80 +451,12 @@ static void footer(bool dark) {
         keycap(42, 724, "A", "launch", true);
         keycap(231, 724, "L / R", "difficulty", true);
         keycap(540, 724, "B", "library", true);
-    } else if (scene == SETTINGS) {
-        keycap(42, 724, "D-PAD", "select", false);
-        keycap(287, 724, "A", "change", false);
-        keycap(520, 724, "B", "save + return", false);
-    } else if (scene == HELP) {
-        keycap(42, 724, "B", "return to library", false);
     } else if (scene == PLAY && !game.paused && !game.over) {
         keycap(42, 724, "A", "fire", true);
         keycap(205, 724, "X", "shield", true);
         keycap(417, 724, "START", "pause", true);
         keycap(712, 724, "D-PAD", "move", true);
     }
-}
-static void library_view(void) {
-    fill(0, 0, 1024, 768, PAPER);
-    header("library", false);
-    text(38, 91, 84, false, INK, "PocketLAB");
-    mono(43, 197, 18, MUTED, "A PORTABLE WORKBENCH.");
-    circle(939, 143, 40, ORANGE);
-    line(919, 143, 959, 143, PAPER);
-    line(939, 123, 939, 163, PAPER);
-    mono(750, 211, 16, MUTED, "PORTABLE WORK / PLAY");
-    int first = (selected / 2) * 2;
-    /* Only the visible pair owns textures, even with a full 128-app catalog. */
-    for (int i = 0; i < app_count; i++)
-        if (i < first || i >= first + 2) cover_free(&apps[i].cover);
-    for (int j = 0; j < 2; j++) {
-        int index = first + j;
-        if (index >= app_count)
-            break;
-        MiniApp *a = &apps[index];
-        float x = 42 + j * 480;
-        bool active = index == selected;
-        Color bg = active ? INK : PANEL, fg = active ? PAPER : INK,
-              dim = active ? RGB(169, 184, 176) : MUTED;
-        roundrect(x, 258, 460, 326, 8, bg);
-        if (active)
-            outline(x - 3, 255, 466, 332, 10, ORANGE, 3);
-        char number[16];
-        snprintf(number, sizeof number, "%02d", index + 1);
-        mono(x + 24, 280, 18, dim, number);
-        circle(x + 421, 291, 6, active ? ORANGE : GRAY);
-        if (a->builtin == 1) {
-            chip_art(x + 233, 397, .62f, active ? RGB(60, 83, 74) : RGB(71, 96, 82),
-                     active ? RGB(143, 164, 138) : RGB(135, 153, 121), reduced ? 0 : now, true);
-            line(x + 66, 398, x + 145, 398, dim);
-            line(x + 320, 398, x + 392, 398, dim);
-            circle(x + 65, 398, 4, ORANGE);
-            outline(x + 390, 391, 14, 14, 2, dim, 1);
-        } else if (a->builtin == 2) {
-            SDL_Rect clip = {(int)x + 18, 310, 424, 169};
-            SDL_RenderSetClipRect(renderer, &clip);
-            stars(reduced ? 0 : now, x + 24, 310, 410, 165, 44, active ? 1 : .45f);
-            ship_art(x + 230, 417, 4, 0, active ? MINT : BLUE);
-            ship_art(x + 140, 350, 2, 2, ORANGE);
-            ship_art(x + 317, 347, 2, 1, ORANGE);
-            fill(x + 228, 353, 4, 20, ORANGE);
-            SDL_RenderSetClipRect(renderer, NULL);
-        } else {
-            cover_load(&a->cover, renderer, a->path, a->id, a->name);
-            SDL_Rect area = {(int)x + 24, 318, 412, 164};
-            cover_draw(&a->cover, renderer, &area);
-        }
-        line(x + 24, 493, x + 436, 493, active ? RGB(65, 80, 73) : RGB(190, 198, 185));
-        text_fit(x + 24, 507, 410, 36, true, fg, a->name);
-        mono(x + 24, 554, 15, dim,
-             a->builtin == 1   ? "USB / INSTRUMENT"
-             : a->builtin == 2 ? "ARCADE / SHOOTER"
-                               : "INSTALLED / MINI APP");
-    }
-    text_fit(42, 618, 940, 28, false, INK, apps[selected].description);
-    textf(42, 659, 18, false, MUTED, "%02d apps installed", app_count);
-    mono(805, 659, 17, MUTED, "READY TO EXPLORE");
-    footer(false);
 }
 static void detector_view(UsbSnapshot *s) {
     fill(0, 0, 1024, 768, NIGHT);
@@ -561,66 +643,6 @@ static void game_view(void) {
         }
     }
 }
-static void settings_view(void) {
-    fill(0, 0, 1024, 768, PAPER);
-    header("settings", false);
-    text(42, 105, 64, false, INK, "settings");
-    const char *names[] = {"Sound", "Motion", "Starfall difficulty"};
-    const char *values[] = {sound_on ? "ON" : "OFF", reduced ? "REDUCED" : "FULL",
-                            levels[difficulty]};
-    for (int i = 0; i < 3; i++) {
-        float y = 227 + i * 108;
-        bool active = setting == i;
-        roundrect(42, y, 940, 90, 6, active ? INK : PANEL);
-        circle(70, y + 45, 5, active ? ORANGE : GRAY);
-        text(95, y + 27, 32, true, active ? PAPER : INK, names[i]);
-        mono(730, y + 34, 20, active ? PAPER : MUTED, values[i]);
-    }
-    mono(42, 595, 16, MUTED, "PocketLAB " VERSION " / BRICK PRO");
-    wrapped(42, 628, 880, 23, MUTED,
-            "Settings and high scores stay on your SD card. Each mini app can have its own visual "
-            "style and controls.");
-    footer(false);
-}
-static void help_view(void) {
-    fill(0, 0, 1024, 768, PAPER);
-    header("quick guide", false);
-    text(42, 102, 64, false, INK, "quick guide");
-    const char *titles[] = {"01   THE LIBRARY", "02   CONNECT A BOARD", "03   PLAY STARFALL",
-                            "04   ADD YOUR OWN APPS"};
-    const char *body[] = {
-        "D-pad selects. A opens. B goes back. X opens settings. The Menu button returns here, or "
-        "pauses an active game.",
-        "Use the rear HOST port and a data cable. Native Espressif USB is recognized immediately. "
-        "Generic serial bridges need chip verification to confirm an ESP32.",
-        "Move with the D-pad or left stick. Hold A to fire. X gives two seconds of shield. Start "
-        "pauses. Three lives; a new formation each wave.",
-        "Install a mini-app folder with app.json and launch.sh into PocketLab/apps. Return to the "
-        "library to refresh it. Apps own their fullscreen design."};
-    for (int i = 0; i < 4; i++) {
-        float y = 204 + i * 118;
-        mono(42, y, 16, ORANGE, titles[i]);
-        wrapped(42, y + 31, 912, 24, INK, body[i]);
-        if (i < 3)
-            line(42, y + 105, 982, y + 105, LINE);
-    }
-    footer(false);
-}
-static void dialog_view(bool quit) {
-    fill(0, 0, 1024, 768, PAPER);
-    header(quit ? "exit" : "verify chip", false);
-    text(64, 151, 64, false, INK, quit ? "back to the Brick?" : "identify this chip?");
-    wrapped(64, 267, 870, 32, INK,
-            quit ? "Your apps and saved scores will be here when you return."
-                 : "Verification restarts the selected board and asks its ROM for a chip identity. "
-                   "It never writes firmware.");
-    if (!quit)
-        wrapped(64, 402, 870, 25, MUTED,
-                "If automatic reset is not supported, hold BOOT and tap RESET before retrying. A "
-                "board's USB bridge alone cannot prove that it is an ESP32.");
-    keycap(64, 593, "A", quit ? "exit PocketLAB" : "verify + restart board", false);
-    keycap(487, 593, "B", "cancel", false);
-}
 static bool video_init(bool headless) {
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
     Uint32 flags = headless ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN;
@@ -649,10 +671,12 @@ static bool video_init(bool headless) {
     fprintf(stderr, "Renderer: %s; SDL runtime %d.%d.%d; headers %d.%d.%d\n", info.name,
             linked.major, linked.minor, linked.patch, SDL_MAJOR_VERSION, SDL_MINOR_VERSION,
             SDL_PATCHLEVEL);
-    return ui_init(asset_dir);
+    return ui_init(asset_dir) && ui_library_fonts(asset_dir);
 }
 static void video_destroy(void) {
-    for (int i = 0; i < app_count; i++) cover_free(&apps[i].cover);
+    library_release();
+    for (int i = 0; i < app_count; i++)
+        cover_free(&apps[i].cover);
     ui_destroy();
     SDL_DestroyRenderer(renderer);
     renderer = NULL;
@@ -671,13 +695,21 @@ static bool receive_request(void) {
     ControlRequest r;
     if (!control_read(&r))
         return false;
+    if (!strcmp(r.op, "studio")) {
+        /* Never interrupt a running app or discard an in-progress dialog. */
+        poll_studio();
+        if (scene == LIBRARY && studio.online && renderer)
+            set_scene(CREATE);
+        control_reply(&r, true, "Studio connection checked.");
+        return false;
+    }
     catalog();
-    if (!strcmp(r.op, "launch") && find_app(r.app) < 0) {
+    if ((!strcmp(r.op, "launch") || !strcmp(r.op, "focus")) && find_app(r.app) < 0) {
         control_reply(&r, false, "App is not installed.");
         return false;
     }
-    if (!strcmp(r.op, "install") && !control_stage_valid(&r)) {
-        control_reply(&r, false, "Verified upload is missing or invalid.");
+    if ((!strcmp(r.op, "install") || !strcmp(r.op, "create")) && !control_stage_valid(&r)) {
+        control_reply(&r, false, "Check the verified upload, app ID and existing save folder.");
         return false;
     }
     if (!strcmp(r.op, "refresh")) {
@@ -691,12 +723,21 @@ static bool receive_request(void) {
 static bool launch_external(const ControlRequest *command) {
     MiniApp a = apps[selected];
     char launch[PATH_MAX], appdata[PATH_MAX], ready_path[PATH_MAX], session[80];
-    snprintf(launch, sizeof launch, "%s/launch.sh", a.path);
     snprintf(appdata, sizeof appdata, "%s/%s", data_dir, a.id);
+    struct stat info;
+    if ((mkdir(appdata, 0755) && errno != EEXIST) || lstat(appdata, &info) ||
+        !S_ISDIR(info.st_mode)) {
+        notice("Cannot open this app's save folder. Check the card.");
+        return false;
+    }
+    library_launch(&a);
+    SDL_RenderPresent(renderer);
+    save_library();
+    setenv("POCKETLAB_CAPTURE", capture ? "1" : "0", 1);
+    snprintf(launch, sizeof launch, "%s/launch.sh", a.path);
     snprintf(session, sizeof session, "%ld-%u", (long)getpid(), ++launch_number);
     control_ready_path(ready_path, sizeof ready_path);
     unlink(ready_path);
-    mkdir(appdata, 0755);
     setenv("POCKETLAB_APP_DATA", appdata, 1);
     setenv("POCKETLAB_ROOT", root, 1);
     setenv("POCKETLAB_WIDTH", "1024", 1);
@@ -784,6 +825,8 @@ static bool launch_external(const ControlRequest *command) {
     open_pad();
     SDL_AtomicSet(&scan_stop, 0);
     scan_thread = SDL_CreateThread(scan_loop, "usb-monitor", NULL);
+    catalog();
+    poll_studio();
     set_scene(LIBRARY);
     control_status("library", "", 0, "", true);
     if ((!WIFEXITED(status) || WEXITSTATUS(status)) && !intentional)
@@ -810,12 +853,13 @@ static bool handle_request(void) {
         running = false;
         return true;
     }
-    bool installing = !strcmp(r.op, "install"), had_previous = false;
+    bool installing = (!strcmp(r.op, "install") || !strcmp(r.op, "create")), had_previous = false;
     if (installing && !control_install(&r, &had_previous)) {
         control_reply(&r, false, "Could not install upload; previous app retained.");
         return true;
     }
-    catalog();
+    if (installing)
+        catalog();
     int index = find_app(r.app);
     if (index < 0) {
         if (installing)
@@ -824,6 +868,14 @@ static bool handle_request(void) {
         return true;
     }
     selected = index;
+    if (!strcmp(r.op, "focus")) {
+        list_mode = false;
+        set_scene(LIBRARY);
+        save_library();
+        control_status("library", "", 0, "", true);
+        control_reply(&r, true, "Selected in library.");
+        return true;
+    }
     if (apps[index].builtin) {
         set_scene(apps[index].builtin == 1 ? DETECTOR : INTRO);
         control_status("builtin", r.app, 0, "", true);
@@ -883,6 +935,8 @@ static int keyboard(SDL_Keycode k) {
     case SDLK_y:
     case SDLK_h:
         return ALT;
+    case SDLK_c:
+        return SELECT_KEY;
     case SDLK_p:
         return START;
     case SDLK_TAB:
@@ -905,6 +959,8 @@ static int joybutton(int b) {
         return LEFT;
     case 5:
         return RIGHT;
+    case 6:
+        return SELECT_KEY;
     case 7:
         return START;
     case 8:
@@ -986,8 +1042,21 @@ static void act(float dt, UsbSnapshot *s) {
             set_scene(LIBRARY);
         return;
     }
-    if (scene == LIBRARY) {
-        if (nav) {
+    if ((scene == CREATE || scene == LIBRARY) && busy())
+        return;
+    if (scene == CREATE) {
+        if (pressed[BACK])
+            set_scene(LIBRARY);
+        else if (pressed[ALT])
+            set_scene(HELP);
+        else if (studio.online && nav) {
+            kit = (kit + step + KIT_COUNT) % KIT_COUNT;
+            sound(6);
+        } else if (studio.online && pressed[ACCEPT])
+            request_kit();
+    } else if (scene == LIBRARY || scene == DETAILS) {
+        if (scene == LIBRARY && nav) {
+            animate_until = now + .23f;
             selected = (selected + (step ? step : 1) + app_count) % app_count;
             sound(6);
         }
@@ -999,10 +1068,25 @@ static void act(float dt, UsbSnapshot *s) {
                 set_scene(INTRO);
             else
                 launch_external(NULL);
+        } else if (scene == DETAILS) {
+            if (pressed[EXTRA]) {
+                apps[selected].favorite = !apps[selected].favorite;
+                save_library();
+                catalog();
+                sound(4);
+            } else if (pressed[BACK])
+                set_scene(LIBRARY);
+            else if (pressed[ALT])
+                set_scene(SETTINGS);
         } else if (pressed[EXTRA])
+            set_scene(DETAILS);
+        else if (pressed[ALT]) {
+            list_mode = !list_mode;
+            sound(6);
+        } else if (pressed[START])
+            set_scene(CREATE);
+        else if (pressed[SELECT_KEY])
             set_scene(SETTINGS);
-        else if (pressed[ALT])
-            set_scene(HELP);
         else if (pressed[BACK])
             set_scene(QUIT);
     } else if (scene == DETECTOR) {
@@ -1066,7 +1150,7 @@ static void act(float dt, UsbSnapshot *s) {
         }
     } else if (scene == SETTINGS) {
         if (pressed[UP] || pressed[DOWN]) {
-            setting = (setting + (pressed[DOWN] ? 1 : 2)) % 3;
+            setting = (setting + (pressed[DOWN] ? 1 : 4)) % 5;
             sound(6);
         }
         if (pressed[ACCEPT] || pressed[LEFT] || pressed[RIGHT]) {
@@ -1075,6 +1159,10 @@ static void act(float dt, UsbSnapshot *s) {
                 audio_enable(sound_on);
             } else if (setting == 1)
                 reduced = !reduced;
+            else if (setting == 3)
+                set_scene(HELP);
+            else if (setting == 4)
+                control_capture(capture = !capture);
             else
                 difficulty = (difficulty + (pressed[LEFT] ? 2 : 1)) % 3;
             save_settings();
@@ -1086,7 +1174,7 @@ static void act(float dt, UsbSnapshot *s) {
         }
     } else if (scene == HELP) {
         if (pressed[BACK] || pressed[ACCEPT])
-            set_scene(LIBRARY);
+            set_scene(help_return);
     } else if (scene == QUIT) {
         if (pressed[ACCEPT])
             running = false;
@@ -1096,9 +1184,19 @@ static void act(float dt, UsbSnapshot *s) {
 }
 static void render(UsbSnapshot *s) {
     SDL_RenderSetClipRect(renderer, NULL);
+    if ((scene == CREATE || scene == LIBRARY) && busy()) {
+        library_progress(studio.stage, studio.project);
+        return;
+    }
     switch (scene) {
+    case CREATE:
+        library_create(&studio, kit, reduced ? 0 : now);
+        break;
+    case DETAILS:
+        library_details(&apps[selected]);
+        break;
     case LIBRARY:
-        library_view();
+        library_draw(apps, app_count, selected, list_mode, reduced, now, still);
         break;
     case DETECTOR:
         detector_view(s);
@@ -1110,16 +1208,16 @@ static void render(UsbSnapshot *s) {
         game_view();
         break;
     case SETTINGS:
-        settings_view();
+        library_settings(setting, sound_on, reduced, levels[difficulty], battery, capture);
         break;
     case HELP:
-        help_view();
+        library_guide();
         break;
     case VERIFY:
-        dialog_view(false);
+        library_dialog(false);
         break;
     case QUIT:
-        dialog_view(true);
+        library_dialog(true);
         break;
     }
     if (fixture) {
@@ -1180,6 +1278,7 @@ int main(int argc, char **argv) {
     snprintf(asset_dir, sizeof asset_dir, "%s/assets", root);
     snprintf(data_dir, sizeof data_dir, "%s/data", root);
     mkdir(data_dir, 0755);
+    still = render_path != NULL;
     load_settings();
     catalog();
     fprintf(stderr, "PocketLAB %s\nRoot: %s\n", VERSION, root);
@@ -1215,9 +1314,25 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Cannot create device lock\n");
         return 1;
     }
-    usb_scan(sysroot, &snapshot);
+    /* Offline render fixtures must never inspect the host's USB inventory. */
+    if (!render_path || sysroot)
+        usb_scan(sysroot, &snapshot);
     if (scene_name) {
-        if (!strcmp(scene_name, "detector"))
+        if (!strcmp(scene_name, "index"))
+            list_mode = true;
+        else if (!strcmp(scene_name, "details"))
+            scene = DETAILS;
+        else if (!strcmp(scene_name, "create"))
+            scene = CREATE;
+        else if (!strcmp(scene_name, "kits")) {
+            scene = CREATE;
+            studio.online = true;
+            strcpy(studio.stage, "ready");
+        } else if (!strcmp(scene_name, "progress")) {
+            studio.online = true;
+            strcpy(studio.stage, "sending");
+            strcpy(studio.project, "pulse");
+        } else if (!strcmp(scene_name, "detector"))
             scene = DETECTOR;
         else if (!strcmp(scene_name, "intro"))
             scene = INTRO;
@@ -1256,6 +1371,8 @@ int main(int argc, char **argv) {
                 strerror(errno));
         return 1;
     }
+    render(&snapshot);
+    SDL_RenderPresent(renderer);
     control_status("library", "", 0, "", true);
     scan_thread = SDL_CreateThread(scan_loop, "usb-monitor", NULL);
     if (!scan_thread)
@@ -1272,6 +1389,11 @@ int main(int argc, char **argv) {
             game.paused = true;
         dt = clampf(dt, .001f, .05f);
         now += dt;
+        static float next_poll;
+        if (now >= next_poll) {
+            poll_studio();
+            next_poll = now + .20f;
+        }
         battery_clock += dt;
         if (battery_clock > 5) {
             read_battery();
@@ -1331,13 +1453,16 @@ int main(int argc, char **argv) {
         SDL_RenderPresent(renderer);
         double elapsed =
             (double)(SDL_GetPerformanceCounter() - tick) / SDL_GetPerformanceFrequency();
-        double target = scene == PLAY && !game.paused && !game.over ? 1.0 / 60 : 1.0 / 30;
+        double target = ((scene == PLAY && !game.paused && !game.over) || now < animate_until)
+                            ? 1.0 / 60
+                            : 1.0 / 30;
         if (elapsed < target)
             SDL_Delay((Uint32)((target - elapsed) * 1000));
     }
     if (scene == PLAY)
         remember_score();
     save_settings();
+    save_library();
     SDL_AtomicSet(&scan_stop, 1);
     if (scan_thread)
         SDL_WaitThread(scan_thread, NULL);

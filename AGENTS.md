@@ -28,6 +28,9 @@ The Brick does not need to be connected for card setup. With a working stock car
 
 ## Making mini apps
 
+- For an instant starter when the user wants it on the Brick, run `./pocketlab create "APP NAME" --kit pulse --usb` or use `./pocketlab studio --usb` so the user can choose on the device. Kits are pulse, orbit, canvas, timer and counter. Studio leaves source in a new local project folder. For custom requests, edit the generated source before deploying with `run`.
+- Use `./pocketlab preview PATH build/preview.png` for a starter’s first frame on the computer. Use a new file path. Optional `hero.bmp` artwork is 1024×768 with the subject on the right. Keep all private code, artwork, captures, traces and saved state outside public files.
+
 - The SD card is only for setting up PocketLAB. App development goes over USB, with the card left in the Brick. App building needs Python 3.12+, ADB and a data cable in the Brick's **bottom** USB-C port, with PocketLAB open and the stock USB Storage app closed. Use the rear HOST port for peripherals. Check with `./pocketlab doctor --usb`.
 - Use `./pocketlab new miniapps/ID --name NAME`, then edit that project's sources, assets and `app.json`. Projects may live outside this repository. Keep the stable ID. Never edit the shell to satisfy an ordinary new-app request.
 - Use `run PATH --usb` or `watch PATH --usb`. The SDK manages its own pinned compiler; do not add Docker, a VM or an extra device runtime.

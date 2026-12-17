@@ -10,8 +10,12 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-static char base[PATH_MAX], app_root[PATH_MAX], last_status[1024], instance[80];
+static char base[PATH_MAX], app_root[PATH_MAX], data_root[PATH_MAX], last_status[1024], instance[80];
 static int lock_fd = -1;
+static bool capture;
+void control_capture(bool enabled) {
+    capture = enabled;
+}
 static bool token_valid(const char *s) {
     if (strlen(s) != 32)
         return false;
@@ -67,6 +71,7 @@ void control_reply(const ControlRequest *r, bool ok, const char *message) {
 }
 bool control_init(const char *root) {
     snprintf(app_root, sizeof app_root, "%s/apps", root);
+    snprintf(data_root, sizeof data_root, "%s/data", root);
     snprintf(base, sizeof base, "%s/data/control", root);
     if (mkdir(base, 0755) && errno != EEXIST)
         return false;
@@ -104,9 +109,11 @@ void control_status(const char *state, const char *app, pid_t child, const char 
                     bool ready) {
     char path[PATH_MAX], body[1024];
     snprintf(body, sizeof body,
-             "{\"protocol\":1,\"version\":\"1.1.0\",\"instance\":\"%s\",\"shell_pid\":%ld,"
-             "\"state\":\"%s\",\"app\":\"%s\",\"child_pid\":%ld,\"session\":\"%s\",\"ready\":%s}\n",
-             instance, (long)getpid(), state, app, (long)child, session, ready ? "true" : "false");
+             "{\"protocol\":1,\"version\":\"2.0.0\",\"instance\":\"%s\",\"shell_pid\":%ld,"
+             "\"state\":\"%s\",\"app\":\"%s\",\"child_pid\":%ld,\"session\":\"%s\",\"ready\":%s,"
+             "\"capture\":%s}\n",
+             instance, (long)getpid(), state, app, (long)child, session, ready ? "true" : "false",
+             capture ? "true" : "false");
     if (!strcmp(body, last_status))
         return;
     snprintf(path, sizeof path, "%s/status.json", base);
@@ -139,9 +146,10 @@ bool control_read(ControlRequest *r) {
             continue;
         }
         int n = sscanf(line, "%15s %48s %7s", r->op, r->app, extra);
-        bool simple =
-            !strcmp(r->op, "library") || !strcmp(r->op, "refresh") || !strcmp(r->op, "restart");
-        bool appop = !strcmp(r->op, "launch") || !strcmp(r->op, "install");
+        bool simple = !strcmp(r->op, "studio") || !strcmp(r->op, "library") ||
+                      !strcmp(r->op, "refresh") || !strcmp(r->op, "restart");
+        bool appop = !strcmp(r->op, "create") || !strcmp(r->op, "focus") ||
+                     !strcmp(r->op, "launch") || !strcmp(r->op, "install");
         if (!((simple && n == 1) || (appop && n == 2 && control_app_id(r->app)))) {
             control_reply(r, false, "Unsupported command or app ID.");
             continue;
@@ -162,10 +170,22 @@ static void paths(const ControlRequest *r, char *stage, char *live, char *backup
     snprintf(backup, PATH_MAX, "%s/.backup-%s-%s", app_root, r->app, r->token);
 }
 bool control_stage_valid(const ControlRequest *r) {
-    if (!strcmp(r->app, "esp32") || !strcmp(r->app, "starfall"))
+    if (!strcmp(r->app, "esp32") || !strcmp(r->app, "starfall") || !strcmp(r->app, "control") ||
+        !strcmp(r->app, "updates") || !strcmp(r->app, "art"))
         return false;
     char stage[PATH_MAX], live[PATH_MAX], backup[PATH_MAX], file[PATH_MAX];
     paths(r, stage, live, backup);
+    /* Reject conflicts before a running app is asked to stop. */
+    struct stat st;
+    bool fresh = !strcmp(r->op, "create");
+    if (fresh && (!lstat(live, &st) || errno != ENOENT))
+        return false;
+    snprintf(file, sizeof file, "%s/%s", data_root, r->app);
+    if (!lstat(file, &st)) {
+        if (fresh || !S_ISDIR(st.st_mode))
+            return false;
+    } else if (errno != ENOENT)
+        return false;
     if (!directory(stage))
         return false;
     snprintf(file, sizeof file, "%s/app.json", stage);
@@ -193,9 +213,22 @@ bool control_install(const ControlRequest *r, bool *had_previous) {
     paths(r, stage, live, backup);
     struct stat s;
     *had_previous = lstat(live, &s) == 0;
+    if (!*had_previous && errno != ENOENT)
+        return false;
+    bool fresh = !strcmp(r->op, "create");
+    char save[PATH_MAX];
+    if (fresh) {
+        /* Claim the ID exclusively at promotion time, even if a save
+           appeared after the host's inventory or during the upload. */
+        snprintf(save, sizeof save, "%s/%s", data_root, r->app);
+        if (*had_previous || mkdir(save, 0755))
+            return false;
+    }
     if (*had_previous && (!S_ISDIR(s.st_mode) || rename(live, backup)))
         return false;
     if (rename(stage, live)) {
+        if (fresh)
+            rmdir(save);
         if (*had_previous && rename(backup, live))
             fprintf(stderr, "Restore failed: %s\n", strerror(errno));
         return false;

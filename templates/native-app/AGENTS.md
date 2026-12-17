@@ -11,7 +11,9 @@ Its visual design is yours to change. Keep its folder ID stable to preserve data
 - Edit app.c, add more .c/.h files or assets, and update app.json. All .c files
   outside hidden/build/data folders compile automatically with the SDK helpers.
 - Keep the generated cover.bmp or replace it with representative artwork for the
-  library card (480×192 standard BMP recommended). Existing artwork is preserved
+  square thumbnail. Add a 1024×768 hero.bmp with the subject on the right.
+  Remove preview from app.json if the starter illustration no longer fits.
+  Use `./pocketlab preview PATH build/frame.png` with a new output file for a local first frame. Existing artwork is preserved
   by build/deploy; missing artwork is generated offline from the app ID and name.
 - Keep `"ready": "file"` and call pocketlab_ready() after the first usable frame.
 - Handle SIGTERM by setting a flag, then save/clean up in the main loop. Keep

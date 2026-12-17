@@ -157,7 +157,7 @@ def compile_arm(sources, output, includes=(), serial=None):
 
 
 def build_shell(serial=None):
-    sources = [ROOT/'src'/name for name in ('main.c','ui.c','usb.c','game.c','audio.c','control.c','cover.c')]
+    sources = [ROOT/'src'/name for name in ('main.c','ui.c','usb.c','game.c','audio.c','control.c','cover.c','library.c')]
     info = compile_arm(sources, ROOT/'build/pocketlab', serial=serial)
     from release import core_hashes
     receipt = {'binary':info, 'core_sources':core_hashes(), 'builder_sha256':sha256(Path(__file__))}

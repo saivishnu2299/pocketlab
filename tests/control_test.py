@@ -23,7 +23,9 @@ class ControlTests(unittest.TestCase):
         self.log.close();self.tmp.cleanup()
     def start(self):
         env=dict(os.environ,SDL_VIDEODRIVER='dummy',SDL_AUDIODRIVER='dummy')
-        self.process=subprocess.Popen([os.environ.get('POCKETLAB_TEST_BINARY',str(ROOT/'build/pocketlab-host')),'--root',str(self.root),'--quiet'],env=env,stdout=self.log,stderr=self.log)
+        self.process=subprocess.Popen([os.environ.get('POCKETLAB_TEST_BINARY',str(ROOT/'build/pocketlab-host')),
+                                      '--root',str(self.root),'--sysroot',str(self.root/'sys'),'--quiet'],
+                                      env=env,stdout=self.log,stderr=self.log)
         self.wait(lambda:self.status().get('state')=='library')
     def status(self):
         try:return json.loads((self.root/'data/control/status.json').read_text())
@@ -42,7 +44,7 @@ class ControlTests(unittest.TestCase):
         reply=self.root/'data/control/replies'/(token+'.json')
         self.wait(reply.exists)
         result=json.loads(reply.read_text());reply.unlink();return result
-    def stage(self,token,revision='one',fail=False,verified=True,ready=True):
+    def stage(self,token,revision='one',fail=False,verified=True,ready=True,app='demo'):
         folder=self.root/'apps'/('simulated-'+token)  # hidden only after writing, like an upload
         folder.mkdir()
         (folder/'app.json').write_text(json.dumps({'name':'Control test','description':'Fixture','ready':'file'}))
@@ -54,7 +56,38 @@ class ControlTests(unittest.TestCase):
             script+='while :; do sleep 1; done\n'
         (folder/'launch.sh').write_text(script)
         if verified:(folder/'.verified').write_text(token)
-        folder.rename(self.root/'apps'/('.incoming-demo-'+token))
+        folder.rename(self.root/'apps'/('.incoming-'+app+'-'+token))
+
+    def test_create_respects_existing_saves_and_running_process(self):
+        token=uuid.uuid4().hex
+        self.stage(token)
+        self.assertTrue(self.send('create demo',token)['ok'])
+        child=self.status()['child_pid']
+        saved=self.root/'data/other'
+        saved.mkdir()
+        (saved/'score').write_text('keep')
+        (self.root/'data/occupied').write_text('existing file')
+        for op,app in [('create','other'), ('create','occupied'), ('install','occupied'),
+                       ('install','art'), ('install','updates'), ('install','control')]:
+            with self.subTest(op=op,app=app):
+                token=uuid.uuid4().hex
+                self.stage(token,app=app)
+                self.assertFalse(self.send(op+' '+app,token)['ok'])
+                self.assertEqual(self.status()['child_pid'],child)
+                self.assertFalse((self.root/'apps'/app).exists())
+        self.assertEqual((saved/'score').read_text(),'keep')
+        self.assertEqual((self.root/'data/occupied').read_text(),'existing file')
+    def test_create_cannot_replace_and_focus_does_not_launch(self):
+        token=uuid.uuid4().hex
+        self.stage(token)
+        self.assertTrue(self.send('create demo',token)['ok'])
+        self.assertTrue(self.send('focus demo')['ok'])
+        self.assertEqual(self.status()['state'],'library')
+        token=uuid.uuid4().hex
+        self.stage(token,revision='new')
+        self.assertFalse(self.send('create demo',token)['ok'])
+        self.assertIn('saved-one',(self.root/'apps/demo/launch.sh').read_text())
+
     def test_install_reload_invalid_upload_rollback_and_return(self):
         token=uuid.uuid4().hex;self.stage(token)
         self.assertTrue(self.send('install demo',token)['ok'])

@@ -1,36 +1,29 @@
 # Compatibility
 
-> **Note:** PocketLAB has only been tested on an Apple Silicon Mac. Rows for other computers describe what is configured, not what has been tested.
+PocketLAB 2.0 runs on the **TrimUI Brick Pro (TG4040)** with TrimUI’s **stock OS** at 1024 × 768. Other models and custom firmware are unsupported.
 
-| Component | Scope |
-| --- | --- |
-| Device | TrimUI Brick Pro TG4040 running TrimUI's stock OS (required), ARM64 Linux, 1024×768. Tested on stock firmware 1.1.1 |
-| Original shell | Prior device validation recorded controls/display, Starfall audio/gameplay, passive ESP32 detection, app launch/watch/readiness; app behavior/artwork retained; public branding updated to PocketLAB |
-| Working-card setup | Install, verify, update, recovery and preservation of user files tested on a real SD card from a clean public checkout with macOS's bundled Python 3.9 (14 November 2026). An earlier card ran PocketLAB and both included apps on the Brick. |
-| Preparation, resume, and rollback | Blank-card format, fresh SD-base download, preparation, interruption and resume tested on a real SD card (about 40 minutes on a slow card), plus disposable FAT32 images. This card booted on the Brick (firmware 1.1.1) and started PocketLAB. Startup rollback on the Brick is untested. |
-| macOS Apple Silicon | Host used for builds, tests, and the connected-card setup check |
-| macOS Intel | Pinned toolchain configured; fresh-machine execution pending |
-| Linux ARM64 / x86-64 | Pinned toolchains and portable build/test commands configured; CI defines Linux tests, execution must be verified |
-| Windows | No native SDK/setup support in this release; copy the device ZIP manually. Not advertised as tested through WSL |
-| Python | Card setup and diagnostics: 3.9+ (tested with macOS's bundled 3.9.6 and 3.15). Mini-app builds and repository tests: 3.12+ |
-| New-card format | Explicit macOS FAT32/MBR helper; completed on one external SD card, with other hosts/cards unverified |
-| New-card base | Full pinned official TG4040 SD base for blank cards. The installer skips the stock download on working cards. |
-| Runtime | Stock SDL2, libc, libm, pthread; GLIBC requirements no newer than 2.17 |
-| Additional hardware | Only interfaces actually implemented/tested by each app; no inference from connector presence |
+## Choose a computer
+
+| Computer | What you can do | Tested on hardware |
+| --- | --- | --- |
+| Apple Silicon Mac | Install, update, use Studio and build mini apps | Yes |
+| Intel Mac | Same tools as Apple Silicon | Pending |
+| Linux (x86-64 or ARM64) | Install, update, use Studio and build mini apps | Pending |
+| Windows | [Copy the device ZIP](INSTALL.md#manual-installation-from-the-device-zip) for a first install | Pending |
+
+The installer needs Python 3.9 or later. Studio and mini-app builds need Python 3.12 or later. USB control also needs ADB and a data cable in the Brick’s bottom USB-C port. The optional card formatting helper is macOS only. [Computer setup](INSTALL.md#computer-prerequisites)
+
+Once installed, the built-in apps and all five starters run without a computer. Individual projects may need extra hardware or a network connection. The ESP32 detector’s board support depends on the USB bridge and the drivers in the stock OS.
 
 ## Firmware and SD-base versions
 
-**Tested firmware: stock 1.1.1.** No minimum supported version has been established. Stock TG4040 firmware is the target, not a claim that every stock release works.
+Stock **1.1.1** is the only firmware version recorded in [hardware testing](VALIDATION.md). The minimum compatible version is unknown. PocketLAB setup leaves firmware unchanged.
 
-| Version or requirement | What it establishes |
+| Version | What it means |
 | --- | --- |
-| Stock TG4040 firmware 1.1.1 | Tested: a card prepared by PocketLAB booted, and PocketLAB and the Apps-screen icon worked (14 November 2026). Other releases are unverified |
-| SD-base package `v1.0.0-20260626` | The pinned official card-content download used by new-card setup; not a verified minimum firmware version |
-| Linux 4.9.191 and SDL runtime 2.30.8 | Versions recorded during prior original-shell device validation; they do not identify a complete supported firmware release matrix |
-| SDL 2.26.1 headers and GLIBC_2.17 build requirements | Build/dependency constraints; not proof of compatibility with a particular firmware release |
+| Stock firmware 1.1.1 | A prepared card booted and PocketLAB 1.1 opened from the Apps menu on this version. |
+| SD-base package `v1.0.0-20260626` | Official card files downloaded for a [new card](INSTALL.md#new-card). Working cards skip this download. The tag describes card contents, so there’s no need to change firmware to match it. |
+| Linux 4.9.191 and SDL 2.30.8 | Runtime versions observed during earlier Brick testing. |
+| SDL 2.26.1 headers and GLIBC 2.17 | Build settings for the ARM64 executable. It uses the stock SDL2, libc, libm and pthread libraries. |
 
-PocketLAB setup does not update or flash device firmware. Do not upgrade or downgrade firmware merely to match the SD-base package tag. A verified download, successful copy, or passing desktop preview cannot establish that a firmware/card combination boots and works on the Brick.
-
-If you run PocketLAB on another firmware release, please report it as described in [Reporting results](VALIDATION.md#reporting-results). Combinations are listed as tested only after they have run on a real Brick; everything else stays unverified.
-
-PocketLAB requires TrimUI's stock OS. Do not claim support for other TrimUI models, custom or alternative firmware, every ESP32 board/bridge, or arbitrary web applications.
+Tried another stock firmware version? [Report your results](VALIDATION.md#reporting-results) so others can see which combinations worked.

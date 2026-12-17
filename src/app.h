@@ -21,4 +21,37 @@ static inline int pocketlab_ready(void) {
         ok = 0;
     return ok ? rename(tmp, path) : -1;
 }
+
+/* Optional diagnostics. Keep only the most recent 600 samples in memory.
+   Explicit opt-in expires when PocketLAB exits. Never record text input. */
+static struct {
+    unsigned time[600], buttons[600], count;
+    int enabled;
+} pl_trace;
+static inline void pocketlab_frame(unsigned ticks, unsigned buttons) {
+    if (!pl_trace.enabled) {
+        const char *active = getenv("POCKETLAB_CAPTURE");
+        pl_trace.enabled = active && *active == '1' ? 1 : -1;
+    }
+    if (pl_trace.enabled != 1)
+        return;
+    unsigned i = pl_trace.count++ % 600;
+    pl_trace.time[i] = ticks;
+    pl_trace.buttons[i] = buttons;
+}
+static inline void pocketlab_trace_save(void) {
+    const char *dir = getenv("POCKETLAB_APP_DATA");
+    if (!pl_trace.count || !dir)
+        return;
+    char path[4096];
+    snprintf(path, sizeof path, "%s/frames.csv", dir);
+    FILE *f = fopen(path, "w");
+    if (!f)
+        return;
+    fprintf(f, "time_ms,buttons\n");
+    unsigned first = pl_trace.count > 600 ? pl_trace.count - 600 : 0;
+    for (unsigned i = first; i < pl_trace.count; i++)
+        fprintf(f, "%u,%u\n", pl_trace.time[i % 600], pl_trace.buttons[i % 600]);
+    fclose(f);
+}
 #endif

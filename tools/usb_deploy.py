@@ -1,7 +1,6 @@
 """ADB transport for stock TrimUI PocketLAB. No network/debug services are enabled."""
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import shlex
@@ -15,6 +14,17 @@ REMOTE = '/mnt/SDCARD/Apps/PocketLab'
 CONTROL = REMOTE + '/data/control'
 INSTALL_LOCK = '/tmp/pocketlab-shell-install.lock'
 quote = shlex.quote
+SHELL_DATA_IDS = {'control', 'updates', 'art'}
+RESERVED = {'esp32', 'starfall'} | SHELL_DATA_IDS
+
+
+def check_id(value, *, legacy_source=False):
+    if not re.fullmatch('[a-z][a-z0-9-]{0,47}', value):
+        raise ValueError('Use a project ID of 1-48 lowercase letters/digits/hyphens starting with a letter.')
+    if value in RESERVED and not (legacy_source and value in SHELL_DATA_IDS):
+        raise ValueError(f'Reserved project ID: {value}. Use remix to copy an older project to a new ID.')
+    return value
+
 
 class USBError(RuntimeError):
     pass
@@ -95,7 +105,7 @@ class Brick:
             return None
 
     def request(self,operation,app=None,token=None,timeout=25):
-        if operation not in ('launch','install','library','refresh','restart'): raise ValueError('Invalid command')
+        if operation not in ('launch','studio','focus','create','install','library','refresh','restart'): raise ValueError('Invalid command')
         if app is not None and not re.fullmatch(r'[a-z][a-z0-9-]{0,47}',app): raise ValueError('Invalid app ID')
         before=self.status();token=token or uuid.uuid4().hex
         if not re.fullmatch(r'[0-9a-f]{32}',token): raise ValueError('Invalid request token')
@@ -119,37 +129,68 @@ class Brick:
         self.remote('rm -f '+quote(request))
         raise USBError('No app acknowledgement before timeout. Inspect status and logs; the app may still be running.')
 
-    def upload(self,source,stage,token):
+    def upload(self,source,stage,token,incremental=None,progress=None):
         source=Path(source)
         if source.is_symlink() or any(p.is_symlink() for p in source.rglob('*')):
             raise ValueError('Package symlinks are not supported.')
         with tempfile.TemporaryDirectory(prefix='pocketlab-upload-') as tmp:
             payload=Path(tmp)/'payload'
-            shutil.copytree(source,payload,ignore=shutil.ignore_patterns('.DS_Store','._*','__pycache__','*.pyc'))
+            ignore = ['.DS_Store','._*','__pycache__','*.pyc','.git','.env','.env.*']
+            if incremental: ignore.extend(['build','data','app.incoming'])
+            shutil.copytree(source,payload,ignore=shutil.ignore_patterns(*ignore))
+            previous=set()
+            if incremental:
+                old=quote(incremental+'/.pocketlab-sha256')
+                previous=set(self.remote(f'if test -f {old}; then cat {old}; fi').splitlines())
+            reuse=[]
+            size=0
             files=[]
             for p in sorted(payload.rglob('*')):
                 relative=p.relative_to(payload).as_posix()
                 if p.is_symlink() or any(ord(c)<32 for c in relative) or '\\' in relative:
                     raise ValueError('Package paths cannot contain symlinks, backslashes or control characters.')
                 if p.is_file() and p.name not in ('.pocketlab-sha256','.verified'):
-                    files.append(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+relative+'\n')
+                    entry=hashlib.sha256(p.read_bytes()).hexdigest()+'  '+relative
+                    files.append(entry+'\n')
+                    size += p.stat().st_size
+                    if entry in previous and p.stat().st_size >= 65536:
+                        reuse.append((relative, 'mkdir -p '+quote(str(Path(stage, relative).parent))+' && cp '+quote(incremental+'/'+relative)+' '+quote(stage+'/'+relative)))
+                        p.unlink()
             (payload/'.verified').unlink(missing_ok=True)
             (payload/'.pocketlab-sha256').write_text(''.join(files))
             self.remote('test ! -e '+quote(stage))
-            self.adb_run('push',str(payload),stage)
-            # Verification happens on the Brick, before a running app is stopped.
-            self.remote('cd '+quote(stage)+'\nsha256sum -c .pocketlab-sha256\nprintf %s '+quote(token)+' > .verified',timeout=40)
+            timeout=40+size//1000000
+            self.adb_run('push',str(payload),stage,timeout=timeout)
+            if progress:progress('verifying',source.name)
+            # Never swap packages until every staged byte matches the host.
+            verify = 'cd '+quote(stage)+'\nsha256sum -c .pocketlab-sha256\nprintf %s '+quote(token)+' > .verified'
+            try:
+                self.remote('\n'.join([cmd for _,cmd in reuse]+[verify]),timeout=timeout)
+                if reuse:print(f'Reused {len(reuse)} unchanged files on the Brick.')
+            except USBError:
+                if not reuse:
+                    raise
+                # A previous manifest can outlive a damaged or removed asset.
+                # Re-send skipped files and validate against the original hashes.
+                for relative,_ in reuse:
+                    self.remote('mkdir -p '+quote(str(Path(stage, relative).parent)))
+                    self.adb_run('push',str(source/relative),stage+'/'+relative,timeout=timeout)
+                self.remote(verify,timeout=timeout)
             return len(files)
 
-    def deploy(self,source):
+    def deploy(self,source,progress=None,fresh=False):
+        app = check_id(Path(source).name)
         self.status()
-        token=uuid.uuid4().hex;app=Path(source).name
-        if not re.fullmatch(r'[a-z][a-z0-9-]{0,47}',app) or app in ('esp32','starfall'):
-            raise ValueError('Invalid or reserved app ID.')
+        token=uuid.uuid4().hex
         stage=REMOTE+'/apps/.incoming-'+app+'-'+token
-        count=self.upload(source,stage,token)
+        count=self.upload(source,stage,token,incremental=REMOTE+'/apps/'+app,progress=progress)
+        if fresh:
+            # Recheck after upload, including on earlier 2.0 development builds.
+            # The shell claims the save directory when promoting the package.
+            self.remote(f'test ! -e {REMOTE}/apps/{app}\ntest ! -e {REMOTE}/data/{app}')
+        if progress:progress('opening',app)
         print(f'USB: {count} files verified on the Brick. Applying {app}...')
-        result=self.request('install',app,token=token)
+        result=self.request('create' if fresh else 'install',app,token=token)
         status=self.status()
         if status.get('app')!=app or status.get('state')!='app': raise USBError('App acknowledged launch but is no longer running; inspect logs.')
         print(f'{result["message"]} Session {status["session"]}; PID {status["child_pid"]}.')
