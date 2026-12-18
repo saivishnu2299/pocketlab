@@ -51,12 +51,7 @@ Prefer to leave the card in the Brick? See [USB installation](docs/INSTALL.md#fi
 Put the working card in your computer’s card reader first.
 
 ```text
-Set up PocketLAB on my TrimUI Brick Pro (TG4040) running the stock OS.
-Use the project at https://github.com/saivishnu2299/pocketlab and follow
-AGENTS.md and skills/pocketlab-device/SKILL.md. Identify the right card,
-preserve my apps and saves, and never format or erase anything. Ask before
-preparing a blank card. Verify the installation and tell me when I can
-safely put the card back in my Brick.
+Set up PocketLAB on my TrimUI Brick Pro. Get the project from https://github.com/saivishnu2299/pocketlab and follow the setup steps in AGENTS.md and skills/pocketlab-device/SKILL.md. Explain any steps I need to do myself. Check which card is the Brick's before writing to it. On a working card, install or update only Apps/PocketLab and preserve my apps and saves. Ask before preparing a blank card. Do not format or erase anything. Verify the install and let me know when I can put the card back in the Brick and open Apps > PocketLAB.
 ```
 
 </details>
